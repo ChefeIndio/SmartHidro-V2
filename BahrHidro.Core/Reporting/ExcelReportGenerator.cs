@@ -295,14 +295,15 @@ namespace BahrHidro.Core.Reporting
                     }
 
                     int rowF = 4;
-                    if (takeoff.LsfPunchingHoles.Count == 0)
+                    var lsfHoles = takeoff?.LsfPunchingHoles ?? Array.Empty<LsfPunchingHoleItem>();
+                    if (lsfHoles.Count == 0)
                     {
                         wsFuros.Cell(rowF, 1).Value = "Nenhuma perfuração horizontal detectada nos montantes metálicos (traçado livre).";
                         wsFuros.Cell(rowF, 1).Style.Font.Italic = true;
                     }
                     else
                     {
-                        foreach (var h in takeoff.LsfPunchingHoles)
+                        foreach (var h in lsfHoles)
                         {
                             wsFuros.Cell(rowF, 1).Value = h.HoleId;
                             wsFuros.Cell(rowF, 2).Value = h.WallOrKitName;

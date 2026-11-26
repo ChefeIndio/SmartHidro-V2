@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -72,7 +72,8 @@ namespace BahrHidro.Core.Hydraulic.Network
 
                 foreach (var segment in outgoingSegments[node.Id])
                 {
-                    var child = network.FindNode(segment.EndNodeId);
+                    var child = network.FindNode(segment.EndNodeId)
+                        ?? throw new InvalidOperationException($"Nó de destino '{segment.EndNodeId}' do trecho '{segment.Name}' não encontrado na rede.");
                     var (childContinuous, childWeight) = CalculateDownstreamDemand(child);
 
                     // Aplica a inteligência da ABNT NBR 5626: Q = 0.3 * raiz(Soma dos Pesos)
