@@ -15,7 +15,7 @@ namespace SmartHidro.Installer
     internal class Program
     {
         private const string GitHubRepo = "ChefeIndio/BAHRHIDRO";
-        private const string RevitYear = "2026";
+        private static readonly string[] SupportedRevitYears = { "2025", "2026" };
 
         static async Task Main(string[] args)
         {
@@ -31,9 +31,15 @@ namespace SmartHidro.Installer
             {
                 string exeDir = AppContext.BaseDirectory;
                 string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-                string addinsDir = Path.Combine(appData, "Autodesk", "Revit", "Addins", RevitYear);
-                string installDir = Path.Combine(addinsDir, "SmartHidro");
-                string addinFile = Path.Combine(addinsDir, "SmartHidro.addin");
+                string addinsBaseDir = Path.Combine(appData, "Autodesk", "Revit", "Addins");
+                var targetYears = SupportedRevitYears
+                    .Where(y => Directory.Exists(Path.Combine(addinsBaseDir, y)) ||
+                                Directory.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Autodesk", $"Revit {y}")))
+                    .ToList();
+                if (targetYears.Count == 0)
+                    targetYears.Add("2026");
+
+                string primaryInstallDir = Path.Combine(addinsBaseDir, targetYears[0], "SmartHidro");
                 string localBinDir = Path.Combine(exeDir, "bin");
 
                 // 1. Fechar Revit se estiver aberto para não bloquear as DLLs
@@ -67,7 +73,7 @@ namespace SmartHidro.Installer
                 string? sourceDirToCopy = null;
 
                 Console.WriteLine($"[1/4] Verificando última versão no GitHub ({GitHubRepo})...");
-                string? downloadedZip = await TryDownloadLatestZipAsync(exeDir, installDir);
+                string? downloadedZip = await TryDownloadLatestZipAsync(exeDir, primaryInstallDir);
 
                 if (!string.IsNullOrEmpty(downloadedZip) && File.Exists(downloadedZip))
                 {
@@ -91,65 +97,72 @@ namespace SmartHidro.Installer
                     throw new Exception("Nenhuma release encontrada no GitHub e nenhuma DLL encontrada na pasta bin/.");
                 }
 
-                // 3. Limpar versões antigas e copiar novos arquivos
-                Console.WriteLine($"[2/4] Instalando arquivos em: {installDir}");
-                Directory.CreateDirectory(addinsDir);
-
-                foreach (var oldAddin in Directory.GetFiles(addinsDir, "*.addin"))
+                // 3. Limpar versões antigas e copiar novos arquivos para cada Revit detectado
+                foreach (string revitYear in targetYears)
                 {
-                    string name = Path.GetFileName(oldAddin);
-                    if (name.Contains("BahrHidro", StringComparison.OrdinalIgnoreCase) ||
-                        name.Contains("SmartHidro", StringComparison.OrdinalIgnoreCase))
+                    string addinsDir = Path.Combine(addinsBaseDir, revitYear);
+                    string installDir = Path.Combine(addinsDir, "SmartHidro");
+                    string addinFile = Path.Combine(addinsDir, "SmartHidro.addin");
+
+                    Console.WriteLine($"[2/4] Instalando arquivos para Revit {revitYear} em: {installDir}");
+                    Directory.CreateDirectory(addinsDir);
+
+                    foreach (var oldAddin in Directory.GetFiles(addinsDir, "*.addin"))
                     {
-                        try { File.Delete(oldAddin); } catch { }
+                        string name = Path.GetFileName(oldAddin);
+                        if (name.Contains("BahrHidro", StringComparison.OrdinalIgnoreCase) ||
+                            name.Contains("SmartHidro", StringComparison.OrdinalIgnoreCase))
+                        {
+                            try { File.Delete(oldAddin); } catch { }
+                        }
                     }
-                }
 
-                string legacyFolder = Path.Combine(addinsDir, "BahrHidro");
-                if (Directory.Exists(legacyFolder))
-                {
-                    try { Directory.Delete(legacyFolder, true); } catch { }
-                }
-
-                if (Directory.Exists(installDir) &&
-                    !Path.GetFullPath(sourceDirToCopy).TrimEnd('\\').Equals(Path.GetFullPath(installDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
-                {
-                    Directory.Delete(installDir, true);
-                }
-                Directory.CreateDirectory(installDir);
-
-                CopyDirectory(sourceDirToCopy, installDir);
-
-                string? currentExe = Environment.ProcessPath;
-                if (!string.IsNullOrEmpty(currentExe) && File.Exists(currentExe))
-                {
-                    string destExe = Path.Combine(installDir, "AtualizarSmartHidro.exe");
-                    if (!Path.GetFullPath(currentExe).Equals(Path.GetFullPath(destExe), StringComparison.OrdinalIgnoreCase))
+                    string legacyFolder = Path.Combine(addinsDir, "BahrHidro");
+                    if (Directory.Exists(legacyFolder))
                     {
-                        File.Copy(currentExe, destExe, true);
+                        try { Directory.Delete(legacyFolder, true); } catch { }
                     }
-                }
 
-                // 4. Gerar manifesto SmartHidro.addin
-                Console.WriteLine($"[3/4] Criando manifesto SmartHidro.addin para Revit {RevitYear}...");
-                string? mainDll = Directory.GetFiles(installDir, "BahrHidro.Revit.dll", SearchOption.AllDirectories).FirstOrDefault();
-                if (string.IsNullOrEmpty(mainDll))
-                    throw new Exception("DLL principal 'BahrHidro.Revit.dll' não encontrada.");
+                    if (Directory.Exists(installDir) &&
+                        !Path.GetFullPath(sourceDirToCopy).TrimEnd('\\').Equals(Path.GetFullPath(installDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                    {
+                        Directory.Delete(installDir, true);
+                    }
+                    Directory.CreateDirectory(installDir);
 
-                string escapedPath = SecurityElement.Escape(mainDll)!;
-                string addinXml = $@"<?xml version=""1.0"" encoding=""utf-8"" standalone=""no""?>
+                    CopyDirectory(sourceDirToCopy, installDir);
+
+                    string? currentExe = Environment.ProcessPath;
+                    if (!string.IsNullOrEmpty(currentExe) && File.Exists(currentExe))
+                    {
+                        string destExe = Path.Combine(installDir, "AtualizarSmartHidro.exe");
+                        if (!Path.GetFullPath(currentExe).Equals(Path.GetFullPath(destExe), StringComparison.OrdinalIgnoreCase))
+                        {
+                            File.Copy(currentExe, destExe, true);
+                        }
+                    }
+
+                    // 4. Gerar manifesto SmartHidro.addin
+                    Console.WriteLine($"[3/4] Criando manifesto SmartHidro.addin para Revit {revitYear}...");
+                    string? mainDll = Directory.GetFiles(installDir, "BahrHidro.Revit.dll", SearchOption.AllDirectories).FirstOrDefault();
+                    if (string.IsNullOrEmpty(mainDll))
+                        throw new Exception("DLL principal 'BahrHidro.Revit.dll' não encontrada.");
+
+                    string escapedPath = SecurityElement.Escape(mainDll)!;
+                    string addinXml = $@"<?xml version=""1.0"" encoding=""utf-8"" standalone=""no""?>
 <RevitAddIns>
   <AddIn Type=""Application"">
     <Name>Smart Hidro</Name>
     <Assembly>{escapedPath}</Assembly>
-    <AddInId>8B5A1C3D-4E2F-49A1-9B7C-1D2E3F4A5B6C</AddInId>
+    <AddInId>8F4A9C21-3B7D-4E8A-9C12-5D6E7F8A9B01</AddInId>
     <FullClassName>BahrHidro.Revit.BahrHidroApp</FullClassName>
     <VendorId>BAHR</VendorId>
     <VendorDescription>Smart Hidro - Engenharia Hidraulica e BIM</VendorDescription>
   </AddIn>
 </RevitAddIns>";
 
-                File.WriteAllText(addinFile, addinXml, new UTF8Encoding(false));
+                    File.WriteAllText(addinFile, addinXml, new UTF8Encoding(false));
+                }
 
                 try { Directory.Delete(tempExtractDir, true); } catch { }
 
@@ -158,9 +171,11 @@ namespace SmartHidro.Installer
                 Console.ForegroundColor = ConsoleColor.Green;
                 Console.WriteLine("✅ SMART HIDRO INSTALADO E ATUALIZADO COM SUCESSO!");
                 Console.ResetColor();
-                Console.WriteLine($"   • Pasta     : {installDir}");
-                Console.WriteLine($"   • Manifesto : {addinFile}");
-                Console.WriteLine("\nAbra o Revit 2026 e clique na aba 'Smart Hidro'.");
+                foreach (string revitYear in targetYears)
+                {
+                    Console.WriteLine($"   • Revit {revitYear} : {Path.Combine(addinsBaseDir, revitYear, "SmartHidro")}");
+                }
+                Console.WriteLine("\nAbra o Revit e clique na aba 'Smart Hidro'.");
                 PauseAndExit(0);
             }
             catch (Exception ex)
@@ -230,7 +245,15 @@ namespace SmartHidro.Installer
             Directory.CreateDirectory(destDir);
             foreach (string file in Directory.GetFiles(sourceDir))
             {
-                File.Copy(file, Path.Combine(destDir, Path.GetFileName(file)), true);
+                string fileName = Path.GetFileName(file);
+                if (fileName.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase) ||
+                    fileName.EndsWith(".runtimeconfig.json", StringComparison.OrdinalIgnoreCase) ||
+                    fileName.Equals("BahrHidro.UI", StringComparison.OrdinalIgnoreCase) ||
+                    fileName.Equals("BahrHidro.UI.exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                File.Copy(file, Path.Combine(destDir, fileName), true);
             }
             foreach (string subDir in Directory.GetDirectories(sourceDir))
             {

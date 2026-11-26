@@ -9,6 +9,13 @@ __pycache__/
 bin/
 obj/
 .vs/
+*.user
+*.pubxml.user
+
+# Pacotes e artefatos binarios locais
+*.zip
+*.patch
+*.bundle
 
 # Chaves privadas de licenciamento (NUNCA versionar)
 *.pem

@@ -8,8 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <PlatformTarget>x64</PlatformTarget>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
-      <EnableDynamicLoading>true</EnableDynamicLoading>
-    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
   </PropertyGroup>
 
   <ItemGroup>
@@ -19,7 +18,14 @@
 
   <ItemGroup>
     <ProjectReference Include="..\BahrHidro.Core\BahrHidro.Core.csproj" />
+    <ProjectReference Include="..\BahrHidro.Presentation\BahrHidro.Presentation.csproj" />
     <ProjectReference Include="..\BahrHidro.UI\BahrHidro.UI.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="BahrHidro.addin">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
 </Project>

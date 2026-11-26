@@ -1,31 +1,90 @@
 name: Build & Release Smart Hidro ZIP
+
 on:
   push:
     branches: [ "main" ]
   workflow_dispatch:
+
 permissions:
   contents: write
+
 jobs:
   build-zip:
     runs-on: windows-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar .NET 8 SDK
+        uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      # Testes de regressão (normas, traçado, ViewModels): falha aqui impede a publicação
-      - run: dotnet test BahrHidro.Tests/BahrHidro.Tests.csproj -c Release
-      - run: dotnet build BahrHidro.Revit/BahrHidro.Revit.csproj -c Release -o dist/bin
-      - run: dotnet publish SmartHidro.Installer/SmartHidro.Installer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o dist/exe
-      - shell: pwsh
+
+      - name: Compilar e executar testes (Release)
         run: |
+          dotnet build -c Release
+          dotnet test -c Release --no-build
+
+      - name: Compilar BahrHidro.Revit (Release sem PDB/AppHost)
+        run: dotnet build BahrHidro.Revit/BahrHidro.Revit.csproj -c Release -p:UseAppHost=false -p:DebugType=none -p:DebugSymbols=false -o dist/bin
+
+      - name: Publicar SmartHidro.Installer otimizado (win-x64)
+        run: dotnet publish SmartHidro.Installer/SmartHidro.Installer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -p:TrimMode=full -p:EnableCompressionInSingleFile=true -p:InvariantGlobalization=true -p:DebugType=none -p:DebugSymbols=false -o dist/exe
+
+      - name: Empacotar e validar SmartHidro_Revit2026.zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Path "dist/pacote/bin" -Force | Out-Null
-          Copy-Item "dist/bin/*" "dist/pacote/bin/" -Recurse -Force
+          Copy-Item "dist/bin/*.dll" "dist/pacote/bin/" -Force
+          if (Test-Path "dist/bin/BahrHidro.Revit.deps.json") {
+            Copy-Item "dist/bin/BahrHidro.Revit.deps.json" "dist/pacote/bin/" -Force
+          }
+          Copy-Item "BahrHidro.Revit/BahrHidro.addin" "dist/pacote/" -Force
           Copy-Item "dist/exe/AtualizarSmartHidro.exe" "dist/pacote/" -Force
+
+          $required = @(
+            "BahrHidro.Revit.dll",
+            "BahrHidro.Core.dll",
+            "BahrHidro.Presentation.dll",
+            "BahrHidro.UI.dll"
+          )
+          foreach ($dll in $required) {
+            if (-not (Test-Path "dist/pacote/bin/$dll")) {
+              throw "Dependência obrigatória ausente no pacote: $dll"
+            }
+          }
+
+          $forbidden = Get-ChildItem "dist/pacote" -Recurse -File | Where-Object {
+            $_.Extension -eq ".pdb" -or
+            $_.Name -like "*.runtimeconfig.json" -or
+            $_.Name -eq "BahrHidro.UI" -or
+            $_.Name -eq "BahrHidro.UI.exe"
+          }
+          if ($forbidden) {
+            throw "Artefatos proibidos encontrados no pacote: $($forbidden.Name -join ', ')"
+          }
+
           Compress-Archive -Path "dist/pacote/*" -DestinationPath "SmartHidro_Revit2026.zip" -Force
-      - uses: softprops/action-gh-release@v2
+
+      - name: Upload Artifact do Build
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmartHidro_Revit2026
+          path: SmartHidro_Revit2026.zip
+
+      - name: Publicar Release Oficial (latest)
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: "Smart Hidro BIM (Última Versão)"
+          body: |
+            Pacote compilado automaticamente para **Autodesk Revit 2025/2026 (Windows x64)**.
+
+            ### Como instalar ou atualizar:
+            1. Extraia o arquivo **SmartHidro_Revit2026.zip**.
+            2. Execute **AtualizarSmartHidro.exe** (ou rode `instalar_revit.ps1` a partir do código-fonte).
+            3. Abra o Revit e acesse a aba **Smart Hidro**.
           files: SmartHidro_Revit2026.zip
           make_latest: true
