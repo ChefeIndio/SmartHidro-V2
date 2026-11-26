@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\BahrHidro.Core\BahrHidro.Core.csproj" />
+    <ProjectReference Include="..\BahrHidro.Presentation\BahrHidro.Presentation.csproj" />
   </ItemGroup>
 
   <ItemGroup>

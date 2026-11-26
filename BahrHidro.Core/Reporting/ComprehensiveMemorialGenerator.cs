@@ -82,7 +82,7 @@ namespace BahrHidro.Core.Reporting
         public string CreaNumber { get; set; } = "";
         public string ArtNumber { get; set; } = "";
         public string Revision { get; set; } = "R00";
-        public string AppliedNorms { get; set; } = "ABNT NBR 5626 / NBR 7198 / NBR 8160 / NBR 10844";
+        public string AppliedNorms { get; set; } = "ABNT NBR 5626 / NBR 5626:2020 / NBR 8160 / NBR 10844";
 
         public ReservoirSnapshotData? Reservoir { get; set; }
         public NetworkCalculationResult? ColdWaterNetwork { get; set; }
@@ -217,7 +217,7 @@ namespace BahrHidro.Core.Reporting
             if (s.Boiler != null)
             {
                 wsResumo.Cell(r, 1).Value = "3";
-                wsResumo.Cell(r, 2).Value = "Água Quente & Boiler (NBR 7198)";
+                wsResumo.Cell(r, 2).Value = "Água Quente & Boiler (NBR 5626:2020)";
                 wsResumo.Cell(r, 3).Value = $"{s.Boiler.Occupants} ocupantes | Pressão AF: {s.Boiler.ColdWaterPressureMca:F2} m.c.a";
                 wsResumo.Cell(r, 4).Value = $"Boiler Comercial {s.Boiler.CommercialBoilerLiters} L ({s.Boiler.HeatingPowerKw:F2} kW) — {s.Boiler.PressureClassification}";
                 wsResumo.Cell(r, 5).Value = "DIMENSIONADO";
@@ -292,7 +292,7 @@ namespace BahrHidro.Core.Reporting
 
             if (s.Boiler != null)
             {
-                wsCompl.Cell(rowC++, 1).Value = "2. AQUECIMENTO E BOILER (ABNT NBR 7198)";
+                wsCompl.Cell(rowC++, 1).Value = "2. AQUECIMENTO E BOILER (ABNT NBR 5626:2020)";
                 wsCompl.Cell(rowC - 1, 1).Style.Font.SetBold();
                 wsCompl.Cell(rowC, 1).Value = "Ocupantes Atendidos"; wsCompl.Cell(rowC++, 2).Value = s.Boiler.Occupants;
                 wsCompl.Cell(rowC, 1).Value = "Consumo Água Quente (L/dia)"; wsCompl.Cell(rowC++, 2).Value = s.Boiler.DailyConsumptionLiters;
@@ -395,7 +395,7 @@ namespace BahrHidro.Core.Reporting
             sb.Append("<p>O presente Memorial Descritivo estabelece as diretrizes técnicas, especificações de materiais, critérios executivos e procedimentos de ensaio para as instalações prediais hidrossanitárias e de drenagem pluvial do empreendimento identificado acima, em estrita conformidade com as normas da ABNT:</p>");
             sb.Append("<ul>");
             sb.Append("<li><strong>ABNT NBR 5626:2020</strong> — Sistemas prediais de água fria e água quente — Projeto, execução, operação e manutenção;</li>");
-            sb.Append("<li><strong>ABNT NBR 7198:1993</strong> — Projeto e execução de instalações prediais de água quente;</li>");
+            sb.Append("<li><strong>ABNT NBR 5626:2020:1993</strong> — Projeto e execução de instalações prediais de água quente;</li>");
             sb.Append("<li><strong>ABNT NBR 8160:1999</strong> — Sistemas prediais de esgoto sanitário — Projeto e execução;</li>");
             sb.Append("<li><strong>ABNT NBR 10844:1989</strong> — Instalações prediais de águas pluviais;</li>");
             sb.Append("<li><strong>ABNT NBR 16970:2022</strong> — Light Steel Framing — Diretrizes passivas de compatibilização de passagens e furação em perfis metálicos.</li>");
@@ -408,7 +408,7 @@ namespace BahrHidro.Core.Reporting
             }
             sb.Append("<p><strong>Especificação dos Materiais:</strong> Tubulações e conexões de água fria em PVC rígido soldável (marrom), classe de pressão PN 750 kPa (75 m.c.a.), conforme NBR 5648, dotadas de registros de gaveta para manutenção setorial e registros de pressão nos pontos de chuveiro.</p>");
 
-            sb.Append("<h2>3. SISTEMA DE ÁGUA QUENTE E AQUECIMENTO (NBR 7198)</h2>");
+            sb.Append("<h2>3. SISTEMA DE ÁGUA QUENTE E AQUECIMENTO (NBR 5626:2020)</h2>");
             if (s.Boiler != null)
             {
                 sb.Append($"<p>O sistema de acumulação térmica foi dimensionado para <strong>{s.Boiler.Occupants} ocupantes</strong>, com demanda diária de <strong>{s.Boiler.DailyConsumptionLiters:F0} L/dia</strong> a 60 °C, adotando-se <strong>Boiler Comercial de {s.Boiler.CommercialBoilerLiters} Litros</strong> ({s.Boiler.PressureClassification}) e potência térmica de <strong>{s.Boiler.HeatingPowerKw:F2} kW</strong>.</p>");
@@ -485,7 +485,7 @@ namespace BahrHidro.Core.Reporting
                 sb.Append("</table>");
             }
 
-            sb.Append("<h2>3. ÁGUA QUENTE E BOILER (ABNT NBR 7198)</h2>");
+            sb.Append("<h2>3. ÁGUA QUENTE E BOILER (ABNT NBR 5626:2020)</h2>");
             sb.Append("<div class='formula-box'>V_boiler = N_ocupantes × q_aq &nbsp;|&nbsp; P(kW) = (V × ΔT) / (860 × t_recup)</div>");
             if (s.Boiler != null)
             {

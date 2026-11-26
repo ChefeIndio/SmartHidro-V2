@@ -601,23 +601,36 @@ namespace BahrHidro.Revit
                     XYZ pBoxBottom = new XYZ(csXFeet, csYFeet, csBottomZFeet);
                     XYZ pBoxTop = new XYZ(csXFeet, csYFeet, floorZFeet);
 
-                    // Se houver família de Caixa Sifonada no template, insere no piso
+                    // Auditoria E5: com família de caixa sifonada no template, os ramais chegam aos conectores de
+                    // ENTRADA da família e a saída parte do conector de SAÍDA (ligação real). Antes a caixa era
+                    // modelada também como um tubo DN 100 de 14 cm, contado no quantitativo como tubo, e os ramais
+                    // terminavam no eixo desse tubo sem ligação.
+                    var csEntradasLivres = new List<Connector>();
+                    Connector? csSaida = null;
                     if (siphonedBoxSymbol != null)
                     {
                         try
                         {
-                            doc.Create.NewFamilyInstance(pBoxTop, siphonedBoxSymbol, baseLevel, StructuralType.NonStructural);
+                            var csInstancia = doc.Create.NewFamilyInstance(pBoxTop, siphonedBoxSymbol, baseLevel, StructuralType.NonStructural);
+                            doc.Regenerate();
+                            (csEntradasLivres, csSaida) = ConectoresDaCaixaSifonada(csInstancia);
+                            if (csSaida == null)
+                                logs.Add($"[Aviso] A família '{siphonedBoxSymbol.FamilyName}' não tem conectores de tubulação identificáveis: ramais não puderam ser ligados à caixa CS-{cIdx + 1:D2}.");
                         }
-                        catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
+                        catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh, $"Caixa sifonada CS-{cIdx + 1:D2}"); }
                     }
 
                     PipeFittingAutoConnector.EnsureElbowRoutingPreference(doc, pipeTypeId);
-                    // Corpo vertical da Caixa Sifonada (DN 100 mm)
-                    Pipe csBody = Pipe.Create(doc, systemTypeId, pipeTypeId, baseLevel.Id, pBoxTop, pBoxBottom);
-                    SetPipeDiameter(csBody, dia100Feet);
-                    SetPipeComment(csBody, $"BahrHidro|Caixa Sifonada CS-{cIdx + 1:D2}|DN100x100x50|Disc={request.DisciplineMode}");
-                    pipesCreated++;
-                    totalLengthFeet += GetPipeLengthFeet(csBody);
+                    if (csSaida == null)
+                    {
+                        // Sem família com conectores: representação provisória (tubo DN 100) — sinalizada ao usuário
+                        Pipe csBody = Pipe.Create(doc, systemTypeId, pipeTypeId, baseLevel.Id, pBoxTop, pBoxBottom);
+                        SetPipeDiameter(csBody, dia100Feet);
+                        SetPipeComment(csBody, $"BahrHidro|Caixa Sifonada CS-{cIdx + 1:D2} (REPRESENTAÇÃO PROVISÓRIA — carregar família)|DN100x100x50|Disc={request.DisciplineMode}");
+                        pipesCreated++;
+                        totalLengthFeet += GetPipeLengthFeet(csBody);
+                        RelatorioOperacao.RegistrarAviso($"Caixa sifonada CS-{cIdx + 1:D2} representada por tubo provisório (sem família com conectores no template): o quantitativo de tubos inclui esse trecho até a substituição.", csBody.Id);
+                    }
 
                     int clusterUhc = cluster.Sum(GetFixtureUhc);
                     try
@@ -674,6 +687,13 @@ namespace BahrHidro.Revit
                         double horizDist = Math.Sqrt(Math.Pow(pBoxBottom.X - pSubFloor.X, 2) + Math.Pow(pBoxBottom.Y - pSubFloor.Y, 2));
                         double entryZ = Math.Max(csBottomZFeet + UnitUtils.ConvertToInternalUnits(0.02, UnitTypeId.Meters), subFloorStartZ - (horizDist * 0.02));
                         XYZ pBoxEntry = new XYZ(pBoxBottom.X, pBoxBottom.Y, entryZ);
+                        Connector? entradaUsada = null;
+                        if (csEntradasLivres.Count > 0)
+                        {
+                            entradaUsada = csEntradasLivres.OrderBy(c => c.Origin.DistanceTo(pSubFloor)).First();
+                            csEntradasLivres.Remove(entradaUsada);
+                            pBoxEntry = entradaUsada.Origin;
+                        }
 
                         var rawPts = new List<XYZ>();
                         if (!isFloorDrainFixture)
@@ -682,6 +702,8 @@ namespace BahrHidro.Revit
                         rawPts.Add(pBoxEntry);
 
                         var greyBranch = CreatePipeChain(doc, systemTypeId, pipeTypeId, baseLevel.Id, dia40Feet, BuildCleanPolyline(rawPts), ref fittingsCreated);
+                        if (greyBranch.Count > 0 && entradaUsada != null)
+                            LigarPontaAoConector(greyBranch[^1], entradaUsada, $"ramal de {pt.Name} → CS-{cIdx + 1:D2}");
                         if (greyBranch.Count > 0)
                         {
                             pipesCreated += greyBranch.Count;
@@ -705,8 +727,11 @@ namespace BahrHidro.Revit
                     double outEndZ = Math.Max(collectorZAtJunction + UnitUtils.ConvertToInternalUnits(0.02, UnitTypeId.Meters), csBottomZFeet - (outHoriz * 0.02));
                     XYZ pBeforeDrop = new XYZ(pCollector.X, pCollector.Y, outEndZ);
 
-                    var csOutletPts = BuildCleanPolyline(new[] { pBoxBottom, pBeforeDrop, pCollector });
+                    XYZ pInicioSaida = csSaida?.Origin ?? pBoxBottom;
+                    var csOutletPts = BuildCleanPolyline(new[] { pInicioSaida, pBeforeDrop, pCollector });
                     var csOutletPipes = CreatePipeChain(doc, systemTypeId, pipeTypeId, baseLevel.Id, dia50Feet, csOutletPts, ref fittingsCreated);
+                    if (csOutletPipes.Count > 0 && csSaida != null)
+                        LigarPontaAoConector(csOutletPipes[0], csSaida, $"saída da CS-{cIdx + 1:D2}");
 
                     if (csOutletPipes.Count > 0)
                     {
@@ -861,7 +886,7 @@ namespace BahrHidro.Revit
         }
 
         // =====================================================================
-        // 3. ÁGUA QUENTE 3D (ABNT NBR 7198 — AFASTADA DA ÁGUA FRIA)
+        // 3. ÁGUA QUENTE 3D (ABNT NBR 5626:2020 — AFASTADA DA ÁGUA FRIA)
         // =====================================================================
         private static RevitAutoRoutingResult ExecuteHotWaterRouting(Document doc, RevitAutoRoutingRequest request)
         {
@@ -890,7 +915,7 @@ namespace BahrHidro.Revit
             if (hotPoints.Count == 0)
                 throw new InvalidOperationException("Nenhum aparelho consumidor de Água Quente (Chuveiro, Lavatório, Pia ou Banheira) foi encontrado na lista.");
 
-            logs.Add($"Filtro NBR 7198: {hotPoints.Count} ponto(s) de Água Quente selecionado(s) com afastamento lateral de 15 cm da rede fria.");
+            logs.Add($"Filtro NBR 5626:2020: {hotPoints.Count} ponto(s) de Água Quente selecionado(s) com afastamento lateral de 15 cm da rede fria.");
 
             var hwRequest = request with
             {
@@ -1417,6 +1442,34 @@ namespace BahrHidro.Revit
         // =====================================================================
         // AUXILIARES NBR 8160 (UHC E CAIXA SIFONADA) E DETECÇÃO BIM
         // =====================================================================
+        /// <summary>Conectores de tubulação da família de caixa sifonada: saída (fluxo Out, ou a mais baixa) e entradas.</summary>
+        private static (List<Connector> Entradas, Connector? Saida) ConectoresDaCaixaSifonada(FamilyInstance caixa)
+        {
+            var lista = new List<Connector>();
+            var set = caixa.MEPModel?.ConnectorManager?.Connectors;
+            if (set != null)
+                foreach (Connector c in set)
+                    if (c.Domain == Domain.DomainPiping && c.ConnectorType == ConnectorType.End) lista.Add(c);
+            if (lista.Count == 0) return (lista, null);
+
+            Connector saida = lista.FirstOrDefault(c => c.Direction == FlowDirectionType.Out) ?? lista.OrderBy(c => c.Origin.Z).First();
+            return (lista.Where(c => !ReferenceEquals(c, saida) && c.Id != saida.Id).ToList(), saida);
+        }
+
+        /// <summary>Liga a ponta do tubo ao conector quando coincidem; caso contrário, registra no relatório.</summary>
+        private static void LigarPontaAoConector(Pipe tubo, Connector alvo, string contexto)
+        {
+            Connector? ponta = GetClosestConnector(tubo, alvo.Origin);
+            if (ponta == null || ponta.IsConnected) return;
+            if (ponta.Origin.DistanceTo(alvo.Origin) > 0.01)
+            {
+                RelatorioOperacao.RegistrarAviso($"Não foi possível ligar {contexto}: ponta a {ponta.Origin.DistanceTo(alvo.Origin) * 304.8:F0} mm do conector.", tubo.Id);
+                return;
+            }
+            try { ponta.ConnectTo(alvo); }
+            catch (Exception ex) { RelatorioOperacao.Registrar(ex, $"Ligação {contexto}", tubo.Id); }
+        }
+
         private static int GetFixtureUhc(DetectedRoutingPoint pt)
         {
             // Auditoria C10: Tabela 3 da NBR 8160 (fonte única). Antes, mictório caía no padrão de 2 UHC
@@ -1837,6 +1890,14 @@ namespace BahrHidro.Revit
             return targetZFeet >= minZ && targetZFeet <= maxZ;
         }
 
+        /// <summary>
+        /// Insere registro em linha no tubo.
+        /// Auditoria E7: antes os dois tubos terminavam no CENTRO da válvula e eram ligados por ConnectTo a
+        /// conectores deslocados ±L/2 (tubos sobrepostos ao corpo da válvula, ligação desalinhada), o diâmetro
+        /// da válvula não acompanhava o tubo e, sem família de registro, entrava QUALQUER acessório (hidrômetro,
+        /// filtro...). Agora: só famílias de registro; diâmetro ajustado; tubos encurtados até os conectores
+        /// reais; ligação somente com pontas coincidentes; falhas registradas no relatório.
+        /// </summary>
         private static bool TryInsertValveOnPipe(
             Document doc,
             Pipe pipe,
@@ -1854,117 +1915,132 @@ namespace BahrHidro.Revit
                     .OfType<FamilySymbol>()
                     .ToList();
 
-                if (symbols.Count == 0) return false;
-
+                bool Tem(FamilySymbol fs, string termo) => RemoverAcentos($"{fs.FamilyName} {fs.Name}").ToLowerInvariant().Contains(termo);
                 FamilySymbol? chosen = preferPressureValve
-                    ? symbols.FirstOrDefault(s => RemoverAcentos($"{s.FamilyName} {s.Name}").ToLowerInvariant().Contains("pressao")) ??
-                      symbols.FirstOrDefault(s => RemoverAcentos($"{s.FamilyName} {s.Name}").ToLowerInvariant().Contains("chuveiro")) ??
-                      symbols.FirstOrDefault(s => RemoverAcentos($"{s.FamilyName} {s.Name}").ToLowerInvariant().Contains("registro")) ??
-                      symbols.FirstOrDefault()
-                    : symbols.FirstOrDefault(s => RemoverAcentos($"{s.FamilyName} {s.Name}").ToLowerInvariant().Contains("gaveta")) ??
-                      symbols.FirstOrDefault(s => RemoverAcentos($"{s.FamilyName} {s.Name}").ToLowerInvariant().Contains("esfera")) ??
-                      symbols.FirstOrDefault(s => RemoverAcentos($"{s.FamilyName} {s.Name}").ToLowerInvariant().Contains("registro")) ??
-                      symbols.FirstOrDefault();
+                    ? symbols.FirstOrDefault(fs => Tem(fs, "pressao")) ?? symbols.FirstOrDefault(fs => Tem(fs, "registro") && !Tem(fs, "gaveta"))
+                    : symbols.FirstOrDefault(fs => Tem(fs, "gaveta")) ?? symbols.FirstOrDefault(fs => Tem(fs, "esfera")) ?? symbols.FirstOrDefault(fs => Tem(fs, "registro"));
 
-                if (chosen == null) return false;
+                if (chosen == null)
+                {
+                    RelatorioOperacao.RegistrarAviso($"Registro de {(preferPressureValve ? "pressão" : "gaveta")} não inserido: nenhuma família de registro carregada no projeto.", pipe.Id);
+                    return false;
+                }
                 if (!chosen.IsActive) chosen.Activate();
 
-                if (pipe.Location is not LocationCurve lc) return false;
-                XYZ pStart = lc.Curve.GetEndPoint(0);
-                XYZ pEnd = lc.Curve.GetEndPoint(1);
+                if (pipe.Location is not LocationCurve lc || lc.Curve is not Line linhaOriginal) return false;
+                XYZ pStart = linhaOriginal.GetEndPoint(0);
+                XYZ pEnd = linhaOriginal.GetEndPoint(1);
                 XYZ pipeDir = (pEnd - pStart).Normalize();
-
-                ElementId secondId = PlumbingUtils.BreakCurve(doc, pipe.Id, breakPoint);
-                if (doc.GetElement(secondId) is not Pipe secondPipe) return false;
+                double diametroTubo = pipe.get_Parameter(BuiltInParameter.RBS_PIPE_DIAMETER_PARAM)?.AsDouble() ?? 0.0;
 
                 FamilyInstance valve = doc.Create.NewFamilyInstance(breakPoint, chosen, baseLevel, StructuralType.NonStructural);
+                AjustarDiametroDaValvula(valve, diametroTubo);
+                doc.Regenerate();
 
                 var valveConns = new List<Connector>();
                 if (valve.MEPModel?.ConnectorManager?.Connectors != null)
-                {
                     foreach (Connector c in valve.MEPModel.ConnectorManager.Connectors)
-                    {
-                        if (c.Domain == Domain.DomainPiping)
-                            valveConns.Add(c);
-                    }
-                }
+                        if (c.Domain == Domain.DomainPiping && c.ConnectorType == ConnectorType.End) valveConns.Add(c);
 
-                if (valveConns.Count >= 2)
+                if (valveConns.Count < 2)
                 {
-                    XYZ connDir = (valveConns[1].Origin - valveConns[0].Origin);
-                    if (connDir.GetLength() > 1e-5)
-                    {
-                        connDir = connDir.Normalize();
-                        XYZ rotAxis = connDir.CrossProduct(pipeDir);
-                        double angle = connDir.AngleTo(pipeDir);
-                        if (rotAxis.GetLength() > 1e-5 && angle > 1e-4)
-                        {
-                            Line axisLine = Line.CreateBound(breakPoint, breakPoint + rotAxis.Normalize());
-                            ElementTransformUtils.RotateElement(doc, valve.Id, axisLine, angle);
-                        }
-                    }
-
-                    Connector? p1Conn = GetClosestConnector(pipe, breakPoint);
-                    Connector? p2Conn = GetClosestConnector(secondPipe, breakPoint);
-                    Connector vConn1 = valveConns.OrderBy(c => c.Origin.DistanceTo(pStart)).First();
-                    Connector vConn2 = valveConns.OrderBy(c => c.Origin.DistanceTo(pEnd)).First();
-
-                    if (p1Conn != null && !p1Conn.IsConnected && !vConn1.IsConnected)
-                        try { p1Conn.ConnectTo(vConn1); } catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
-                    if (p2Conn != null && !p2Conn.IsConnected && !vConn2.IsConnected)
-                        try { p2Conn.ConnectTo(vConn2); } catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
+                    doc.Delete(valve.Id);
+                    RelatorioOperacao.RegistrarAviso($"Família '{chosen.FamilyName}' sem dois conectores de tubulação: registro não inserido.", pipe.Id);
+                    return false;
                 }
+
+                // Alinha o eixo da válvula ao tubo e centraliza no ponto de quebra
+                XYZ connDir = valveConns[1].Origin - valveConns[0].Origin;
+                if (connDir.GetLength() > 1e-5)
+                {
+                    connDir = connDir.Normalize();
+                    XYZ rotAxis = connDir.CrossProduct(pipeDir);
+                    double angle = connDir.AngleTo(pipeDir);
+                    if (rotAxis.GetLength() > 1e-5 && angle > 1e-4)
+                        ElementTransformUtils.RotateElement(doc, valve.Id, Line.CreateBound(breakPoint, breakPoint + rotAxis.Normalize()), angle);
+                    else if (rotAxis.GetLength() <= 1e-5 && angle > Math.PI - 1e-4)
+                        ElementTransformUtils.RotateElement(doc, valve.Id, Line.CreateBound(breakPoint, breakPoint + XYZ.BasisZ), Math.PI);
+                    doc.Regenerate();
+                }
+                XYZ centro = (valveConns[0].Origin + valveConns[1].Origin) * 0.5;
+                if (centro.DistanceTo(breakPoint) > 1e-4)
+                {
+                    ElementTransformUtils.MoveElement(doc, valve.Id, breakPoint - centro);
+                    doc.Regenerate();
+                }
+
+                Connector vMontante = valveConns.OrderBy(c => c.Origin.DistanceTo(pStart)).First();
+                Connector vJusante = valveConns.First(c => !ReferenceEquals(c, vMontante) && c.Id != vMontante.Id);
+
+                double comprimentoValvula = vMontante.Origin.DistanceTo(vJusante.Origin);
+                if (pStart.DistanceTo(breakPoint) <= comprimentoValvula * 0.5 + 0.05 || pEnd.DistanceTo(breakPoint) <= comprimentoValvula * 0.5 + 0.05)
+                {
+                    doc.Delete(valve.Id);
+                    RelatorioOperacao.RegistrarAviso("Tubo curto demais para inserir o registro com segurança.", pipe.Id);
+                    return false;
+                }
+
+                // Quebra o tubo e encurta cada parte até o conector correspondente da válvula
+                ElementId secondId = PlumbingUtils.BreakCurve(doc, pipe.Id, breakPoint);
+                if (doc.GetElement(secondId) is not Pipe secondPipe)
+                {
+                    doc.Delete(valve.Id);
+                    return false;
+                }
+
+                Pipe parteMontante = ContemPonto(pipe, pStart) ? pipe : secondPipe;
+                Pipe parteJusante = ReferenceEquals(parteMontante, pipe) ? secondPipe : pipe;
+                MoverPontaLivre(parteMontante, breakPoint, vMontante.Origin);
+                MoverPontaLivre(parteJusante, breakPoint, vJusante.Origin);
+                doc.Regenerate();
+
+                LigarPontaAoConector(parteMontante, vMontante, "tubo → registro (montante)");
+                LigarPontaAoConector(parteJusante, vJusante, "registro → tubo (jusante)");
 
                 valveFamilyName = $"{chosen.FamilyName} ({chosen.Name})";
                 return true;
             }
-            catch
+            catch (Exception ex)
             {
+                RelatorioOperacao.Registrar(ex, "Inserção de registro", pipe.Id);
                 return false;
             }
         }
 
+        private static void AjustarDiametroDaValvula(FamilyInstance valvula, double diametroPes)
+        {
+            if (diametroPes <= 0) return;
+            foreach (Parameter p in valvula.Parameters)
+            {
+                if (p.IsReadOnly || p.StorageType != StorageType.Double || p.Definition == null) continue;
+                string nome = RemoverAcentos(p.Definition.Name).ToLowerInvariant();
+                if (nome.Contains("diametro nominal") || nome == "diametro" || nome.Contains("nominal diameter") || nome == "dn")
+                {
+                    try { p.Set(diametroPes); return; }
+                    catch (Exception ex) { RelatorioOperacao.Registrar(ex, "Diâmetro da válvula", valvula.Id); }
+                }
+            }
+        }
+
+        private static bool ContemPonto(Pipe tubo, XYZ ponto)
+        {
+            if (tubo.Location is not LocationCurve lc) return false;
+            return lc.Curve.GetEndPoint(0).DistanceTo(ponto) < 1e-3 || lc.Curve.GetEndPoint(1).DistanceTo(ponto) < 1e-3;
+        }
+
+        private static void MoverPontaLivre(Pipe tubo, XYZ pontaAtual, XYZ novoPonto)
+        {
+            var lc = (LocationCurve)tubo.Location;
+            XYZ a = lc.Curve.GetEndPoint(0), b = lc.Curve.GetEndPoint(1);
+            XYZ fixo = a.DistanceTo(pontaAtual) < b.DistanceTo(pontaAtual) ? b : a;
+            lc.Curve = Line.CreateBound(fixo, novoPonto);
+        }
+
         private static (string Category, double DefaultHeightM, double Weight)? ClassifyFixture(string rawName)
         {
-            string n = RemoverAcentos(rawName).ToLowerInvariant();
-
-            if (n.Contains("reservat") || n.Contains("caixa d") || n.Contains("cisterna") || n.Contains("water tank"))
-                return ("Reservatório", 2.80, 0.0);
-
-            if (n.Contains("valvula") && (n.Contains("bacia") || n.Contains("descarga") || n.Contains("flush")))
-                return ("Bacia c/ Válvula", 1.10, 32.0);
-
-            if (n.Contains("bacia") || n.Contains("vaso") || n.Contains("sanitar") || n.Contains("toilet") || n.Contains("water closet") || n.Contains("wc"))
-                return ("Vaso Sanitário", 0.20, 0.3);
-
-            if (n.Contains("chuveiro") || n.Contains("ducha") || n.Contains("shower"))
-                return ("Chuveiro", 2.10, 0.4);
-
-            if (n.Contains("cozinha") || n.Contains("kitchen") || n.Contains("gourmet") || n.Contains("bancada") || n.Contains("pia"))
-                return ("Pia de Cozinha", 0.60, 0.7);
-
-            if (n.Contains("tanque") || n.Contains("utility") || n.Contains("laundry"))
-                return ("Tanque", 0.90, 0.7);
-
-            if (n.Contains("maquina") || n.Contains("lavadora") || n.Contains("washing") || n.Contains("dishwasher"))
-                return ("Máquina de Lavar", 0.90, 1.0);
-
-            if (n.Contains("lavatorio") || n.Contains("cuba") || n.Contains("lavabo") || n.Contains("vanity") || n.Contains("sink") || n.Contains("basin"))
-                return ("Lavatório", 0.60, 0.3);
-
-            if (n.Contains("banheira") || n.Contains("bathtub") || n.Contains("hidro"))
-                return ("Banheira", 0.55, 1.0);
-
-            if (n.Contains("mictorio") || n.Contains("urinal"))
-                return ("Mictório", 1.10, 0.3);
-
-            if (n.Contains("bide") || n.Contains("bidet"))
-                return ("Bidê", 0.20, 0.1);
-
-            if (n.Contains("jardim") || n.Contains("torneira") || n.Contains("hose"))
-                return ("Torneira Externa", 0.60, 0.4);
-
-            return null;
+            // Auditoria E4: fonte única no Core (pesos NBR 5626, alturas, classificação por palavras inteiras).
+            var ap = BahrHidro.Core.Hydraulic.Network.CatalogoAparelhosAguaFria.Classificar(rawName);
+            return ap == null ? null : (ap.Categoria, ap.AlturaPontoM, ap.PesoRelativo);
         }
 
         private static string BuildElementSearchString(Element elem)

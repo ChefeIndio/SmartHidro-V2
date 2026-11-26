@@ -21,6 +21,9 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Testes de regressão (normas, traçado, ViewModels)
+        run: dotnet test BahrHidro.Tests/BahrHidro.Tests.csproj -c Release
+
       - name: Compilar BahrHidro.Revit (Release)
         run: dotnet build BahrHidro.Revit/BahrHidro.Revit.csproj -c Release --no-incremental
 

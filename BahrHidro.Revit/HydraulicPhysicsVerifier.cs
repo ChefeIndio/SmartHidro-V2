@@ -139,9 +139,9 @@ namespace BahrHidro.Revit
                 double dnMm = GetPipeDiameterMm(pipe);
                 double velMs = ComputeVelocityMs(flowLs, GetPlasticInternalDiameterMm(dnMm));
 
-                string cleanBase = Regex.Replace(cmt, @"\s*\|\s*NBR(?:5626|7198)\[[^\]]*\]", string.Empty);
+                string cleanBase = Regex.Replace(cmt, @"\s*\|\s*NBR(?:5626-AQ|5626|7198)\[[^\]]*\]", string.Empty);
                 string badge = summary.IsNormativeCompliant ? "OK" : "ALERTA_PRESSAO";
-                string normCode = cmt.Contains("AQ |") ? "NBR7198" : "NBR5626";
+                string normCode = cmt.Contains("AQ |") ? "NBR5626-AQ" : "NBR5626"; // NBR 7198 cancelada (NBR 5626:2020)
                 string stamp = $"{normCode}[Q={flowLs:F2}L/s; v={velMs:F2}m/s; Pdin={summary.CriticalDynamicPressureMca:F2}mca; {badge}]";
 
                 SmartHidroStorage.GravarAnotacao(pipe, $"{cleanBase} | {stamp}"); // Auditoria C9

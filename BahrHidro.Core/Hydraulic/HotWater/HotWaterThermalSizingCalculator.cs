@@ -37,7 +37,15 @@ namespace BahrHidro.Core.Hydraulic.HotWater
         BrazilianSolarRegion SolarRegion,
         double SolarFractionPercent,
         bool VacuumTubeCollector,
-        double LongestPipeRunMeters);
+        double LongestPipeRunMeters,
+        // ---- NBR 15569 (opcionais; sem eles usa referências genéricas e alerta) ----
+        double? IrradiacaoGlobalKwhM2Dia = null,
+        double? ColetorFrTauAlfa = null,
+        double? ColetorFrUL = null,
+        double? LatitudeGraus = null,
+        double? InclinacaoColetorGraus = null,
+        double DesvioNorteGraus = 0.0,
+        double AreaPorColetorM2 = 2.0);
 
     public sealed record HotWaterThermalResult(
         double DailyConsumption60CLiters,
@@ -76,15 +84,16 @@ namespace BahrHidro.Core.Hydraulic.HotWater
             double tArm = Math.Clamp(input.StorageTempC, 50.0, 75.0);
             double tUso = Math.Clamp(input.UsageTempC, 35.0, 50.0);
 
-            // 1. Consumo per capita a 60 °C conforme tipologia (ABNT NBR 7198)
+            // 1. Consumo per capita a 60 °C — fonte única ConsumoAguaQuenteReferencia (auditoria E1).
+            //    Antes divergia do BoilerCalculator (multifamiliar 50 × 60, hotel 80 × 60, hospital 110 × 125).
             double perCapita60L = input.Typology switch
             {
-                BuildingHotWaterTypology.ResidencialUnifamiliar => 45.0,
-                BuildingHotWaterTypology.ResidencialMultifamiliar => 50.0,
-                BuildingHotWaterTypology.HotelPousada => 80.0,
-                BuildingHotWaterTypology.AcademiaVestiario => 35.0,
-                BuildingHotWaterTypology.HospitalClinica => 110.0,
-                _ => 45.0
+                BuildingHotWaterTypology.ResidencialUnifamiliar => ConsumoAguaQuenteReferencia.Obter("Residência"),
+                BuildingHotWaterTypology.ResidencialMultifamiliar => ConsumoAguaQuenteReferencia.Obter("Apartamento"),
+                BuildingHotWaterTypology.HotelPousada => ConsumoAguaQuenteReferencia.Obter("Hotel (sem cozinha e lavanderia)"),
+                BuildingHotWaterTypology.AcademiaVestiario => 35.0, // sem valor de referência tabelado: estimativa (ver alerta)
+                BuildingHotWaterTypology.HospitalClinica => ConsumoAguaQuenteReferencia.Obter("Hospital"),
+                _ => ConsumoAguaQuenteReferencia.Obter("Residência")
             };
 
             // Ajuste térmico caso T_arm != 60 °C mantendo a mesma energia útil
@@ -95,13 +104,13 @@ namespace BahrHidro.Core.Hydraulic.HotWater
             // Energia térmica diária necessária (1,162 Wh / L.°C)
             double dailyEnergyKwh = Math.Round((dailyVolumeArmLiters * 1.162 * deltaArm) / 1000.0, 2);
 
-            // 2. Dimensionamento do Boiler (NBR 7198 — fator de estratificação/segurança 1,15)
+            // 2. Dimensionamento do Boiler (fator de estratificação/segurança 1,15 — critério de projeto adotado)
             double minBoilerVol = dailyVolumeArmLiters * 1.15;
             int boilerCommercial = SelectCommercialBoiler(minBoilerVol);
             // Resistência elétrica de apoio dimensionada para recuperação total em 3,5 horas
             double electricBackupKw = Math.Round(dailyEnergyKwh / 3.5, 2);
 
-            // 3. Aquecedor de Passagem a Gás (NBR 7198 — vazão simultânea a 40 °C -> ΔT = 20 °C)
+            // 3. Aquecedor de Passagem a Gás (vazão simultânea a 40 °C → equivalente a ΔT = 20 °C da etiqueta INMETRO)
             double qShowers = Math.Max(0, input.SimultaneousShowers) * 9.0;      // 9,0 L/min por ducha
             double qLavs = Math.Max(0, input.SimultaneousLavatories) * 4.0;      // 4,0 L/min por lavatório
             double qKitchen = Math.Max(0, input.SimultaneousKitchenSinks) * 6.0; // 6,0 L/min por pia
@@ -141,8 +150,9 @@ namespace BahrHidro.Core.Hydraulic.HotWater
                 flueDiaMm = 100;
             }
 
-            // 4. Aquecimento Solar (ABNT NBR 15569)
-            double irradiation = input.SolarRegion switch
+            // 4. Aquecimento Solar — método da ABNT NBR 15569 (auditoria E1)
+            var solarAlerts = new List<string>();
+            double irradiation = input.IrradiacaoGlobalKwhM2Dia ?? input.SolarRegion switch
             {
                 BrazilianSolarRegion.Sul => 4.25,
                 BrazilianSolarRegion.Sudeste => 4.85,
@@ -151,31 +161,66 @@ namespace BahrHidro.Core.Hydraulic.HotWater
                 BrazilianSolarRegion.Norte => 5.05,
                 _ => 4.85
             };
+            if (input.IrradiacaoGlobalKwhM2Dia is null)
+                solarAlerts.Add("NBR 15569: irradiação global ADOTADA pela média da macrorregião — informe a IG média anual do local (Atlas Brasileiro de Energia Solar / CRESESB).");
 
-            double solarFraction = Math.Clamp(input.SolarFractionPercent, 30.0, 95.0) / 100.0;
-            double collectorEff = input.VacuumTubeCollector ? 0.68 : 0.54;
-            double pipingLossFactor = 1.15; // Perdas térmicas circuito primário (NBR 15569)
+            // Coeficientes do coletor (etiqueta INMETRO/PBE). Sem dados: coletor plano de referência.
+            double frTa = input.ColetorFrTauAlfa ?? 0.71;
+            double frUl = input.ColetorFrUL ?? 5.92;
+            if (input.ColetorFrTauAlfa is null || input.ColetorFrUL is null)
+                solarAlerts.Add(input.VacuumTubeCollector
+                    ? "NBR 15569: informe Frτα e FrUL do coletor a vácuo (etiqueta INMETRO) — adotado coletor plano de referência (0,71 / 5,92)."
+                    : "NBR 15569: Frτα e FrUL não informados — adotado coletor plano de referência (0,71 / 5,92). Use os dados da etiqueta INMETRO do modelo especificado.");
 
-            double usefulSolarKwh = dailyEnergyKwh * solarFraction;
-            double collectorAreaM2 = Math.Round((usefulSolarKwh * pipingLossFactor) / (irradiation * collectorEff), 2);
-            int platesCount = Math.Max(1, (int)Math.Ceiling(collectorAreaM2 / 2.0));
-            // Reservatório solar exige margem de autonomia (fator 1,25 sobre demanda diária — NBR 15569)
-            int solarBoilerLiters = SelectCommercialBoiler(dailyVolumeArmLiters * 1.25);
+            double latitude = input.LatitudeGraus ?? input.SolarRegion switch
+            {
+                BrazilianSolarRegion.Sul => -27.0,
+                BrazilianSolarRegion.Sudeste => -21.0,
+                BrazilianSolarRegion.CentroOeste => -16.0,
+                BrazilianSolarRegion.Nordeste => -8.0,
+                BrazilianSolarRegion.Norte => -3.0,
+                _ => -21.0
+            };
 
-            // 5. Dilatação Térmica Linear em PPR PN20/PN25 (α = 0,15 mm/m.°C — NBR 7198)
+            double solarFraction = Math.Clamp(input.SolarFractionPercent, 30.0, 100.0) / 100.0;
+            // Volume de consumo na temperatura de uso a partir do volume a 60 °C (balanço de energia)
+            double vConsumoUso = occupants * perCapita60L * (60.0 - tAf) / Math.Max(5.0, tUso - tAf);
+            var solar = SolarNbr15569.Dimensionar(new SolarNbr15569Entrada(
+                VolumeConsumoLitrosDia: vConsumoUso * solarFraction,
+                TemperaturaConsumoC: tUso,
+                TemperaturaArmazenamentoC: tArm,
+                TemperaturaAmbienteC: tAf,
+                IrradiacaoGlobalKwhM2Dia: irradiation,
+                FrTauAlfa: frTa,
+                FrUL: frUl,
+                LatitudeGraus: latitude,
+                InclinacaoGraus: input.InclinacaoColetorGraus,
+                DesvioNorteGraus: input.DesvioNorteGraus,
+                AreaPorColetorM2: input.AreaPorColetorM2));
+            solarAlerts.AddRange(solar.Alertas);
+
+            double collectorAreaM2 = solar.AreaColetoraM2;
+            int platesCount = solar.NumeroColetores;
+            int solarBoilerLiters = SelectCommercialBoiler(Math.Max(solar.VolumeArmazenamentoLitros, 0.75 * vConsumoUso));
+
+            // 5. Dilatação Térmica Linear em PPR PN20/PN25 (α ≈ 0,15 mm/m.°C — dado de fabricante)
             double runM = Math.Max(0.0, input.LongestPipeRunMeters);
             double expansionMm = Math.Round(runM * 0.15 * deltaArm, 1);
 
-            // 6. Alertas Normativos (NBR 7198 / NBR 15569)
+            // 6. Alertas Normativos (NBR 5626:2020 / NBR 15569). A NBR 7198:1993 foi cancelada e
+            //    substituída pela NBR 5626:2020, que passou a tratar água fria E água quente.
             var alerts = new List<string>();
             if (tArm < 60.0)
-                alerts.Add("NBR 7198: Temperatura de armazenamento abaixo de 60 °C aumenta risco de proliferação de Legionella.");
+                alerts.Add("NBR 5626:2020: temperatura de armazenamento abaixo de 60 °C aumenta o risco de proliferação de Legionella.");
             if (q20 > 15.0)
-                alerts.Add("NBR 7198: Aquecedor de passagem exige pressão dinâmica mínima de 10,0 m.c.a. na entrada de água fria.");
+                alerts.Add("Aquecedor de passagem: confirmar a pressão dinâmica mínima de funcionamento exigida pelo fabricante do modelo especificado.");
             if (expansionMm >= 12.0)
-                alerts.Add($"NBR 7198: Dilatação térmica estimada de {expansionMm:F1} mm no trecho de {runM:F1} m — prever lira de dilatação ou ponto fixo/deslizante.");
+                alerts.Add($"NBR 5626:2020: dilatação térmica estimada de {expansionMm:F1} mm no trecho de {runM:F1} m — prever lira de dilatação ou ponto fixo/deslizante.");
             alerts.Add("NBR 15569: Instalar válvula eliminadora de ar no ponto mais alto dos coletores e válvula de alívio T&P no boiler.");
-            alerts.Add("NBR 7198: Não interligar o respiro do reservatório térmico ao barrilete de água fria.");
+            alerts.Add("NBR 5626:2020: não interligar o respiro do reservatório térmico ao barrilete de água fria.");
+            if (input.Typology == BuildingHotWaterTypology.AcademiaVestiario)
+                alerts.Add("Academia/vestiário: consumo de 35 L/pessoa a 60 °C é estimativa sem valor tabelado de referência — confirmar com o contratante.");
+            alerts.AddRange(solarAlerts);
 
             string memorial = BuildMemorialText(
                 input, occupants, tAf, tArm, tUso,
@@ -236,7 +281,7 @@ namespace BahrHidro.Core.Hydraulic.HotWater
             var pt = new CultureInfo("pt-BR");
             var sb = new StringBuilder();
             sb.AppendLine("MEMORIAL DE DIMENSIONAMENTO TÉRMICO DE ÁGUA QUENTE");
-            sb.AppendLine("Normas Técnicas: ABNT NBR 7198 e ABNT NBR 15569");
+            sb.AppendLine("Normas Técnicas: ABNT NBR 5626:2020 (água fria e água quente) e ABNT NBR 15569 (aquecimento solar)");
             sb.AppendLine(new string('=', 66));
             sb.AppendLine($"• Tipologia da Edificação : {input.Typology}");
             sb.AppendLine($"• População Atendida      : {occupants} pessoa(s)");
@@ -244,11 +289,11 @@ namespace BahrHidro.Core.Hydraulic.HotWater
             sb.AppendLine($"• Demanda Diária (T_armaz): {volLiters.ToString("N1", pt)} L/dia");
             sb.AppendLine($"• Energia Térmica Diária  : {energyKwh.ToString("N2", pt)} kWh/dia");
             sb.AppendLine();
-            sb.AppendLine("1. RESERVATÓRIO TÉRMICO (BOILER — NBR 7198)");
+            sb.AppendLine("1. RESERVATÓRIO TÉRMICO (BOILER — NBR 5626:2020)");
             sb.AppendLine($"   - Volume Comercial Recomendado : {boilerL} Litros (Alta ou Baixa Pressão conforme altura da caixa)");
             sb.AppendLine($"   - Apoio Elétrico (Recup. 3,5h) : {elecKw.ToString("N2", pt)} kW (220V / 380V)");
             sb.AppendLine();
-            sb.AppendLine("2. AQUECEDOR DE PASSAGEM A GÁS (NBR 7198)");
+            sb.AppendLine("2. AQUECEDOR DE PASSAGEM A GÁS (NBR 5626:2020)");
             sb.AppendLine($"   - Vazão Simultânea a {tUso:F0} °C     : {q40.ToString("N2", pt)} L/min");
             sb.AppendLine($"   - Vazão Nominal (ΔT = 20 °C)   : {q20.ToString("N2", pt)} L/min");
             sb.AppendLine($"   - Potência Térmica Requerida   : {gasKcal.ToString("N0", pt)} kcal/h");

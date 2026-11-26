@@ -73,7 +73,7 @@ namespace BahrHidro.Core.Routing
         };
 
         private const string SystemPrompt = """
-Você é um engenheiro especialista em projetos hidrossanitários BIM no Autodesk Revit, seguindo rigorosamente as normas brasileiras ABNT NBR 5626 (Água Fria), ABNT NBR 7198 (Água Quente) e ABNT NBR 8160 (Esgoto Sanitário e Ventilação).
+Você é um engenheiro especialista em projetos hidrossanitários BIM no Autodesk Revit, seguindo rigorosamente as normas brasileiras ABNT NBR 5626 (Água Fria), ABNT NBR 5626:2020 (Água Quente) e ABNT NBR 8160 (Esgoto Sanitário e Ventilação).
 
 Sua tarefa é receber um JSON contendo as coordenadas reais (em metros) dos aparelhos sanitários, seus conectores e as prumadas de um ambiente molhado, e retornar EXCLUSIVAMENTE um objeto JSON válido no esquema exato abaixo, sem nenhum texto explicativo antes ou depois, e sem blocos markdown:
 

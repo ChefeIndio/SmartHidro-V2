@@ -7,7 +7,12 @@ namespace BahrHidro.Core.Productivity
     public sealed class ProdutividadeBimOpcoes
     {
         public bool CortarTubosComerciais { get; set; } = true;
-        public bool InverterLuvasFluxo { get; set; } = true;
+        /// <summary>Desativado por padrão (auditoria E10): luvas são simétricas; girar conexões ligadas desfaz ligações.</summary>
+        public bool InverterLuvasFluxo { get; set; } = false;
+        /// <summary>Desconto da bolsa no comprimento útil de cada barra (m) — ajustar conforme o fabricante.</summary>
+        public double DescontoBolsaMetros { get; set; } = 0.05;
+        /// <summary>Com tubos selecionados no Revit, cortar só a seleção (padrão); sem seleção, o modelo inteiro.</summary>
+        public bool CortarSomenteSelecao { get; set; } = true;
         public bool AdicionarBuchaLatao { get; set; } = true;
         public bool NumerarPecasEConexoes { get; set; } = true;
         public bool NumerarColunasVerticais { get; set; } = true;

@@ -12,17 +12,25 @@ namespace BahrHidro.Revit
         {
             public bool OnFamilyFound(bool familyInUse, out bool overwriteParameterValues)
             {
-                overwriteParameterValues = true;
+                overwriteParameterValues = false; // auditoria E8: não sobrescrever parâmetros de famílias já existentes no projeto
                 return true;
             }
 
             public bool OnSharedFamilyFound(Family sharedFamily, bool familyInUse, out FamilySource source, out bool overwriteParameterValues)
             {
                 source = FamilySource.Family;
-                overwriteParameterValues = true;
+                overwriteParameterValues = false; // auditoria E8: não sobrescrever parâmetros de famílias já existentes no projeto
                 return true;
             }
         }
+
+        // Auditoria E8: documentos para os quais a busca na biblioteca do disco já foi feita nesta sessão.
+        // Antes, se faltasse conexão de transição, cada tubo criado disparava uma varredura recursiva da
+        // pasta de bibliotecas do Revit (milhares de RFAs).
+        private static readonly HashSet<string> BuscaNoDiscoFeita = new(StringComparer.OrdinalIgnoreCase);
+
+        private static string ChaveDocumento(Document doc)
+            => string.IsNullOrEmpty(doc.PathName) ? $"{doc.Title}#{doc.GetHashCode()}" : doc.PathName;
 
         public static bool EnsureEssentialFittings(Document doc)
         {
@@ -32,13 +40,16 @@ namespace BahrHidro.Revit
             if (hasElbow && hasTee && hasTransition)
                 return true;
 
+            if (!BuscaNoDiscoFeita.Add(ChaveDocumento(doc)))
+                return hasElbow && hasTee; // já procurou nesta sessão: não varrer o disco de novo
+
             var candidateDirs = GetLibrarySearchDirectories();
             if (candidateDirs.Count == 0)
                 return hasElbow && hasTee;
 
             string? elbowRfa = hasElbow ? null : FindBestFittingRfa(candidateDirs, new[] { "elbow", "joelho", "curva", "bend" }, new[] { "sanit", "esgoto", "dwv", "p-trap", "sifao" });
             string? teeRfa = hasTee ? null : FindBestFittingRfa(candidateDirs, new[] { "tee", "te_", "te ", "tê", "juncao", "junção" }, new[] { "sanit", "esgoto", "dwv", "wye", "y-" });
-            string? transRfa = hasTransition ? null : FindBestFittingRfa(candidateDirs, new[] { "transition", "reduc", "reduç", "coupling", "luva", "bucha" }, new[] { "sanit", "esgoto", "dwv" });
+            string? transRfa = hasTransition ? null : FindBestFittingRfa(candidateDirs, new[] { "transition", "reduc", "reduç", "bucha" }, new[] { "sanit", "esgoto", "dwv" });
 
             var filesToLoad = new[] { elbowRfa, teeRfa, transRfa }
                 .Where(p => !string.IsNullOrWhiteSpace(p) && File.Exists(p))

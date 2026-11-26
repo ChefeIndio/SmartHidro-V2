@@ -18,15 +18,9 @@ namespace BahrHidro.Core.Routing
 
         public static double ObterAlturaNormativaMetros(string? tipoOuNome)
         {
-            string s = (tipoOuNome ?? string.Empty).ToLowerInvariant();
-            if (s.Contains("chuveiro") || s.Contains("ducha") || s.Contains("shower")) return 2.10;
-            if (s.Contains("vaso") || s.Contains("bacia") || s.Contains("sanit") || s.Contains("wc") || s.Contains("toilet")) return 0.20;
-            if (s.Contains("caixa") && s.Contains("acopl")) return 0.20;
-            if (s.Contains("valvula") || s.Contains("válvula") || s.Contains("descarga")) return 1.10;
-            if (s.Contains("tanque") || s.Contains("maquina") || s.Contains("máquina") || s.Contains("lavar")) return 0.90;
-            if (s.Contains("pia") || s.Contains("cozinha") || s.Contains("sink")) return 1.00;
-            if (s.Contains("mictorio") || s.Contains("mictório")) return 1.05;
-            return 0.60; // Lavatório / Bidê padrão
+            // Auditoria E4: catálogo único. Antes "vaso/bacia" era testado antes de "válvula", e a bacia com
+            // válvula de descarga recebia 0,20 m em vez de 1,10 m; pia de cozinha divergia do outro módulo.
+            return BahrHidro.Core.Hydraulic.Network.CatalogoAparelhosAguaFria.Classificar(tipoOuNome)?.AlturaPontoM ?? 0.60;
         }
     }
 }

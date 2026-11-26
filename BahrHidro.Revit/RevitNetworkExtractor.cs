@@ -502,10 +502,11 @@ namespace BahrHidro.Revit
             Guid upstreamNodeId,
             RevitNetworkExtractionResult result,
             HashSet<long> visitedIds,
-            HashSet<long>? allowedIds)
+            HashSet<long>? allowedIds,
+            double kInicial = 0.0)
         {
             double accumulatedLengthM = 0;
-            double accumulatedK = 0;
+            double accumulatedK = kInicial; // perda do tê de origem (passagem direta ou saída lateral)
             var segmentPipes = new List<Pipe>();
 
             Element? element = currentElement;
@@ -607,7 +608,7 @@ namespace BahrHidro.Revit
 
                         result.Network.AddNode(junctionNode);
                         RegisterSegment(result, upstreamNodeId, junctionNode.Id, accumulatedLengthM, accumulatedK, segmentPipes);
-                        TraceMultipleBranches(fi.Id.Value, outgoingConnectors, junctionNode.Id, result, visitedIds, allowedIds);
+                        TraceMultipleBranches(fi.Id.Value, outgoingConnectors, junctionNode.Id, result, visitedIds, allowedIds, entry);
                         return;
                     }
 
@@ -661,10 +662,14 @@ namespace BahrHidro.Revit
             Guid junctionNodeId,
             RevitNetworkExtractionResult result,
             HashSet<long> visitedIds,
-            HashSet<long>? allowedIds)
+            HashSet<long>? allowedIds,
+            Connector? entradaDoTe = null)
         {
             foreach (Connector outConn in outgoingConnectors)
             {
+                // Auditoria E4: a perda localizada do tê era ignorada nas derivações. Passagem direta quando a saída
+                // é colinear com a entrada (direções opostas), saída lateral nos demais casos (FittingCatalog).
+                double kTe = KDoTe(entradaDoTe, outConn);
                 foreach (Connector nextRef in outConn.AllRefs)
                 {
                     if (!IsValidPipingConnector(nextRef)) continue;
@@ -673,7 +678,7 @@ namespace BahrHidro.Revit
                     {
                         if (allowedIds == null || allowedIds.Contains(neighborId))
                         {
-                            TraceBranch(nextRef.Owner, nextRef, junctionNodeId, result, visitedIds, allowedIds);
+                            TraceBranch(nextRef.Owner, nextRef, junctionNodeId, result, visitedIds, allowedIds, kTe);
                         }
                     }
                 }
@@ -784,46 +789,50 @@ namespace BahrHidro.Revit
             }
             catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
 
-            string nome = RemoverAcentos($"{fi.Symbol?.FamilyName} {fi.Name}").ToLowerInvariant();
+            // Auditoria E4: catálogo único (antes "tub"/"hidro" viravam banheira e o padrão 0,4 era silencioso).
+            var ap = BahrHidro.Core.Hydraulic.Network.CatalogoAparelhosAguaFria.Classificar($"{fi.Symbol?.FamilyName} {fi.Name}");
+            if (ap != null && ap.PesoRelativo > 0) return ap.PesoRelativo;
 
-            if (nome.Contains("valvula") && (nome.Contains("bacia") || nome.Contains("descarga") || nome.Contains("flush")))
-                return 32.0;
-            if (nome.Contains("bacia") || nome.Contains("vaso") || nome.Contains("sanitaria") || nome.Contains("toilet") || nome.Contains("closet") || nome.Contains("wc"))
-                return 0.3;
-            if (nome.Contains("banheira") || nome.Contains("tub") || nome.Contains("hidro"))
-                return 1.0;
-            if (nome.Contains("maquina") || nome.Contains("lavadora") || nome.Contains("washing") || nome.Contains("dishwasher") || nome.Contains("laundry"))
-                return 1.0;
-            if (nome.Contains("cozinha") || nome.Contains("kitchen") || nome.Contains("gourmet") || nome.Contains("pia"))
-                return 0.7;
-            if (nome.Contains("tanque") || nome.Contains("utility"))
-                return 0.7;
-            if (nome.Contains("chuveiro") || nome.Contains("ducha") || nome.Contains("shower"))
-                return 0.4;
-            if (nome.Contains("jardim") || nome.Contains("externa") || nome.Contains("hose") || nome.Contains("bibb"))
-                return 0.4;
-            if (nome.Contains("lavatorio") || nome.Contains("cuba") || nome.Contains("lavabo") || nome.Contains("vanity"))
-                return 0.3;
-            if (nome.Contains("mictorio") || nome.Contains("urinal"))
-                return 0.3;
-            if (nome.Contains("bide") || nome.Contains("bidet"))
-                return 0.1;
-
+            RelatorioOperacao.RegistrarAviso($"Aparelho '{fi.Symbol?.FamilyName} {fi.Name}' não identificado: adotado peso 0,4. Informe o parâmetro BahrHidro_Peso na família.", fi.Id);
             return 0.4;
         }
 
         // Estimativa automática de coeficiente K conforme ABNT NBR 5626
+        private static double KDoTe(Connector? entrada, Connector saida)
+        {
+            double direta = BahrHidro.Core.Hydraulic.FittingCatalog.ObterK("Tê (Passagem Direta)", 0.9);
+            double lateral = BahrHidro.Core.Hydraulic.FittingCatalog.ObterK("Tê (Saída Lateral)", 1.3);
+            if (entrada == null) return lateral; // sem referência: a favor da segurança
+            try
+            {
+                double dot = entrada.CoordinateSystem.BasisZ.DotProduct(saida.CoordinateSystem.BasisZ);
+                return dot < -0.9 ? direta : lateral;
+            }
+            catch (Autodesk.Revit.Exceptions.InvalidOperationException)
+            {
+                return lateral;
+            }
+        }
+
+        // Coeficiente K pelo nome da peça. Auditoria E4: "te" era testado antes de "retencao" (válvula de
+        // retenção recebia 0,9 em vez de 2,5) e o joelho tinha K = 0,9 aqui e 1,2 no FittingCatalog.
+        // Agora os valores vêm do FittingCatalog e a ordem testa as peças específicas primeiro, por palavras.
         private static double EstimateFittingK(FamilyInstance fi)
         {
-            string name = RemoverAcentos($"{fi.Symbol?.FamilyName} {fi.Name}").ToLowerInvariant();
-            if (name.Contains("esfera") || name.Contains("ball")) return 0.1;
-            if (name.Contains("gaveta") || name.Contains("gate")) return 0.2;
-            if (name.Contains("45")) return 0.2;
-            if (name.Contains("curva") && name.Contains("90")) return 0.4;
-            if (name.Contains("joelho") || name.Contains("elbow")) return 0.9;
-            if (name.Contains("te") || name.Contains("tee")) return 0.9;
-            if (name.Contains("retencao") || name.Contains("check")) return 2.5;
-            if (name.Contains("pressao") || name.Contains("globo") || name.Contains("globe")) return 10.0;
+            var p = BahrHidro.Core.Classification.SistemaHidraulicoClassifier.Tokenizar($"{fi.Symbol?.FamilyName} {fi.Name}");
+            bool Tem(params string[] x) => p.Any(w => x.Any(w.StartsWith));
+            bool Palavra(params string[] x) => p.Any(w => x.Contains(w));
+            double K(string nome, double padrao) => BahrHidro.Core.Hydraulic.FittingCatalog.ObterK(nome, padrao);
+
+            if (Tem("retencao", "check")) return K("Válvula de Retenção", 2.5);
+            if (Tem("pressao", "globo", "globe")) return K("Registro de Pressão", 10.0);
+            if (Tem("esfera", "ball")) return K("Registro de Esfera", 0.1);
+            if (Tem("gaveta", "gate")) return K("Registro de Gaveta", 0.2);
+            if (Palavra("45")) return K("Joelho 45°", 0.4);
+            if (Tem("curva") && Palavra("90")) return K("Curva 90°", 0.4);
+            if (Tem("joelho", "cotovelo", "elbow")) return K("Joelho 90°", 1.2);
+            if (Palavra("te", "tee")) return K("Tê (Passagem Direta)", 0.9);
+            if (Tem("reducao", "bucha", "reducer")) return K("Redução", 0.3);
             return 0.5;
         }
 

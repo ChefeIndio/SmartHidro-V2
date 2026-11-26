@@ -13,6 +13,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      # Testes de regressão (normas, traçado, ViewModels): falha aqui impede a publicação
+      - run: dotnet test BahrHidro.Tests/BahrHidro.Tests.csproj -c Release
       - run: dotnet build BahrHidro.Revit/BahrHidro.Revit.csproj -c Release -o dist/bin
       - run: dotnet publish SmartHidro.Installer/SmartHidro.Installer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o dist/exe
       - shell: pwsh

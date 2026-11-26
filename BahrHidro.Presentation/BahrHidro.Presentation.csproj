@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    ViewModels e infraestrutura MVVM SEM dependência de WPF (ICommand e INotifyPropertyChanged
+    pertencem ao .NET base). Assim os ViewModels são testáveis em qualquer sistema, inclusive no CI.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>BahrHidro.Presentation</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BahrHidro.Core\BahrHidro.Core.csproj" />
+  </ItemGroup>
+
+</Project>

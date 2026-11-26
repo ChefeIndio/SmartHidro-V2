@@ -714,7 +714,7 @@ namespace BahrHidro.Revit
                 var doc = uiApp.ActiveUIDocument?.Document ?? throw new InvalidOperationException("Abra um projeto no Revit.");
                 var pipes = SmartHydraulicRoutingEngine.GenerateHotWaterOnly(doc);
                 ActivateViewSafe(uiApp.ActiveUIDocument, LsfPanelElevationGenerator.View3DHotWaterName);
-                return $"2º Água Quente Isolada (NBR 7198) concluída: {pipes.Count} trechos gerados. Vista '{LsfPanelElevationGenerator.View3DHotWaterName}' ativada.";
+                return $"2º Água Quente Isolada (NBR 5626:2020) concluída: {pipes.Count} trechos gerados. Vista '{LsfPanelElevationGenerator.View3DHotWaterName}' ativada.";
             });
         }
 

@@ -69,7 +69,6 @@ namespace BahrHidro.Revit
 
             int tubosCortados = 0;
             int luvasInseridas = 0;
-            int luvasInvertidas = 0;
             int buchasLataoAplicadas = 0;
             int pecasNumeradas = 0;
             int colunasNumeradas = 0;
@@ -77,6 +76,8 @@ namespace BahrHidro.Revit
             int tubosTracejados = 0;
             int paramsUnificados = 0;
             int ramaisGerados = 0;
+            int buchasSemTipo = 0;
+            string escopoCorte = "";
 
             using var tx = SmartHidroTransacoes.Criar(doc, "Smart Hidro - Produtividade Executiva BIM");
             tx.Start();
@@ -87,60 +88,73 @@ namespace BahrHidro.Revit
             // ------------------------------------------------------------------
             if (opcoes.CortarTubosComerciais)
             {
-                var pipes = new FilteredElementCollector(doc)
-                    .OfClass(typeof(Pipe))
-                    .Cast<Pipe>()
-                    .ToList();
+                // Auditoria E10: (1) só a seleção, quando houver; (2) comprimento útil = barra − bolsa;
+                // (3) o trecho seguinte é identificado pela geometria (BreakCurve não garante qual parte recebe o
+                // novo Id); (4) sem regra de união no tipo de tubo, as partes são religadas diretamente.
+                var selecionados = uidoc.Selection.GetElementIds().Select(id => doc.GetElement(id)).OfType<Pipe>().ToList();
+                var pipes = opcoes.CortarSomenteSelecao && selecionados.Count > 0
+                    ? selecionados
+                    : new FilteredElementCollector(doc).OfClass(typeof(Pipe)).Cast<Pipe>().ToList();
+                escopoCorte = selecionados.Count > 0 && opcoes.CortarSomenteSelecao ? $"{pipes.Count} tubo(s) selecionado(s)" : "modelo inteiro";
 
                 foreach (var pipe in pipes)
                 {
-                    if (pipe.Location is not LocationCurve lc) continue;
+                    if (pipe.Location is not LocationCurve lc || lc.Curve is not Line) continue;
                     Curve curve = lc.Curve;
                     double lenFeet = curve.Length;
                     double lenMeters = lenFeet * 0.3048;
 
                     string typeName = doc.GetElement(pipe.GetTypeId())?.Name ?? pipe.Name ?? "";
                     var (barraM, _) = ProdutividadeBimPlanner.ObterBarraComercialMetros(typeName);
+                    double utilM = Math.Max(0.5, barraM - Math.Max(0.0, opcoes.DescontoBolsaMetros));
 
-                    if (lenMeters <= barraM + 0.05) continue;
+                    if (lenMeters <= utilM + 0.05) continue;
 
-                    double barraFeet = barraM / 0.3048;
-                    int numCortes = (int)Math.Floor((lenFeet - 0.05) / barraFeet);
+                    double utilFeet = utilM / 0.3048;
+                    int numCortes = (int)Math.Floor((lenFeet - 0.05) / utilFeet);
                     if (numCortes <= 0) continue;
 
                     ElementId currentPipeId = pipe.Id;
                     XYZ pStart = curve.GetEndPoint(0);
-                    XYZ dir = (curve.GetEndPoint(1) - pStart).Normalize();
+                    XYZ pFim = curve.GetEndPoint(1);
+                    XYZ dir = (pFim - pStart).Normalize();
 
                     for (int c = 1; c <= numCortes; c++)
                     {
-                        XYZ ptBreak = pStart + dir.Multiply(barraFeet * c);
+                        XYZ ptBreak = pStart + dir.Multiply(utilFeet * c);
                         try
                         {
                             ElementId newPipeId = PlumbingUtils.BreakCurve(doc, currentPipeId, ptBreak);
-                            if (newPipeId != ElementId.InvalidElementId)
+                            if (newPipeId == ElementId.InvalidElementId) break;
+                            tubosCortados++;
+                            var p1 = doc.GetElement(currentPipeId) as Pipe;
+                            var p2 = doc.GetElement(newPipeId) as Pipe;
+                            if (p1 == null || p2 == null) break;
+
+                            var c1 = ObterConectorMaisProximo(p1.ConnectorManager, ptBreak);
+                            var c2 = ObterConectorMaisProximo(p2.ConnectorManager, ptBreak);
+                            if (c1 != null && c2 != null && !c1.IsConnected && !c2.IsConnected)
                             {
-                                tubosCortados++;
-                                var p1 = doc.GetElement(currentPipeId) as Pipe;
-                                var p2 = doc.GetElement(newPipeId) as Pipe;
-                                if (p1 != null && p2 != null)
+                                try
                                 {
-                                    var c1 = ObterConectorMaisProximo(p1.ConnectorManager, ptBreak);
-                                    var c2 = ObterConectorMaisProximo(p2.ConnectorManager, ptBreak);
-                                    if (c1 != null && c2 != null && !c1.IsConnected && !c2.IsConnected)
-                                    {
-                                        try
-                                        {
-                                            doc.Create.NewUnionFitting(c1, c2);
-                                            luvasInseridas++;
-                                        }
-                                        catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
-                                    }
+                                    doc.Create.NewUnionFitting(c1, c2);
+                                    luvasInseridas++;
                                 }
-                                currentPipeId = newPipeId;
+                                catch (System.Exception exSh)
+                                {
+                                    RelatorioOperacao.Registrar(exSh, "Luva não inserida (tipo de tubo sem regra de união) — partes religadas diretamente", p1.Id);
+                                    try { c1.ConnectTo(c2); } catch (System.Exception ex2) { RelatorioOperacao.Registrar(ex2, "Religação após corte", p1.Id); }
+                                }
                             }
+
+                            // O trecho que ainda contém a extremidade final continua sendo cortado
+                            currentPipeId = ContemExtremidade(p2, pFim) ? p2.Id : p1.Id;
                         }
-                        catch { break; }
+                        catch (System.Exception ex)
+                        {
+                            RelatorioOperacao.Registrar(ex, "Corte de tubo", currentPipeId);
+                            break;
+                        }
                     }
                 }
                 doc.Regenerate();
@@ -151,50 +165,9 @@ namespace BahrHidro.Revit
             // ------------------------------------------------------------------
             if (opcoes.InverterLuvasFluxo)
             {
-                var fittings = new FilteredElementCollector(doc)
-                    .OfCategory(BuiltInCategory.OST_PipeFitting)
-                    .WhereElementIsNotElementType()
-                    .OfClass(typeof(FamilyInstance))
-                    .Cast<FamilyInstance>()
-                    .ToList();
-
-                foreach (var fi in fittings)
-                {
-                    string fam = (fi.Symbol?.FamilyName ?? fi.Name ?? "").ToLowerInvariant();
-                    if (!fam.Contains("luva") && !fam.Contains("coupling") && !fam.Contains("uniao") && !fam.Contains("união"))
-                        continue;
-
-                    var cm = fi.MEPModel?.ConnectorManager;
-                    if (cm == null) continue;
-
-                    var conns = cm.Connectors.Cast<Connector>().ToList();
-                    if (conns.Count != 2) continue;
-
-                    // Verifica se o conector apontando para cima/montante está invertido em relação ao eixo Z/fluxo
-                    XYZ v0 = conns[0].CoordinateSystem.BasisZ;
-                    XYZ p0 = conns[0].Origin;
-                    XYZ p1 = conns[1].Origin;
-
-                    // Em trechos inclinados de esgoto, o fluxo vai da cota Z maior para a menor
-                    if (Math.Abs(p0.Z - p1.Z) > 0.005)
-                    {
-                        XYZ fluxoDir = (p1 - p0).Normalize(); // p0 -> p1
-                        if (p1.Z > p0.Z) fluxoDir = (p0 - p1).Normalize(); // maior Z -> menor Z
-
-                        if (v0.DotProduct(fluxoDir) < -0.5)
-                        {
-                            XYZ mid = (p0 + p1) * 0.5;
-                            XYZ perp = Math.Abs(fluxoDir.Z) < 0.9 ? XYZ.BasisZ : XYZ.BasisX;
-                            Line axis = Line.CreateBound(mid, mid + perp);
-                            try
-                            {
-                                ElementTransformUtils.RotateElement(doc, fi.Id, axis, Math.PI);
-                                luvasInvertidas++;
-                            }
-                            catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
-                        }
-                    }
-                }
+                // Auditoria E10: a rotina antiga girava 180° luvas JÁ LIGADAS, o que desfaz ligações, e luva é peça
+                // simétrica. Apenas reduções têm sentido; elas são orientadas pelo traçado ao serem criadas.
+                RelatorioOperacao.RegistrarAviso("Inversão de luvas desativada: luvas são simétricas e girar conexões ligadas desfaz o traçado. Reduções são orientadas na criação do traçado.");
             }
 
             // ------------------------------------------------------------------
@@ -202,16 +175,11 @@ namespace BahrHidro.Revit
             // ------------------------------------------------------------------
             if (opcoes.AdicionarBuchaLatao)
             {
-                var buchaSymbol = new FilteredElementCollector(doc)
-                    .OfCategory(BuiltInCategory.OST_PipeFitting)
-                    .OfClass(typeof(FamilySymbol))
-                    .Cast<FamilySymbol>()
-                    .FirstOrDefault(s =>
-                        (s.FamilyName + " " + s.Name).ToLowerInvariant().Contains("bucha") &&
-                        ((s.FamilyName + " " + s.Name).ToLowerInvariant().Contains("lat") ||
-                         (s.FamilyName + " " + s.Name).ToLowerInvariant().Contains("lr") ||
-                         (s.FamilyName + " " + s.Name).ToLowerInvariant().Contains("azul")));
-
+                // Auditoria E10: antes a rotina só trocava o tipo se a conexão JÁ fosse da família da bucha e, nos demais
+                // casos, apenas escrevia um comentário — o resumo contava "buchas aplicadas" sem nada ter mudado.
+                // Agora: troca para um TIPO da mesma família que indique bucha de latão/LR (ChangeTypeId), mantendo
+                // a geometria compatível; quando a família não tem esse tipo, o ponto é listado no relatório.
+                int semTipoLr = 0;
                 var fixtures = new FilteredElementCollector(doc)
                     .OfCategory(BuiltInCategory.OST_PlumbingFixtures)
                     .WhereElementIsNotElementType()
@@ -226,38 +194,38 @@ namespace BahrHidro.Revit
 
                     foreach (Connector cFix in cm.Connectors)
                     {
-                        if (cFix.Domain != Domain.DomainPiping) continue;
-                        if (cFix.PipeSystemType != PipeSystemType.DomesticColdWater &&
-                            cFix.PipeSystemType != PipeSystemType.DomesticHotWater)
-                            continue;
-
-                        if (!cFix.IsConnected) continue;
+                        if (cFix.Domain != Domain.DomainPiping || !cFix.IsConnected) continue;
+                        PipeSystemType tipoSistema;
+                        try { tipoSistema = cFix.PipeSystemType; } catch (Autodesk.Revit.Exceptions.InvalidOperationException) { continue; }
+                        if (tipoSistema != PipeSystemType.DomesticColdWater && tipoSistema != PipeSystemType.DomesticHotWater) continue;
 
                         foreach (Connector refConn in cFix.AllRefs)
                         {
-                            if (refConn.Owner.Id == fix.Id) continue;
-                            Element owner = refConn.Owner;
+                            if (refConn.Owner is not FamilyInstance fiConn || fiConn.Id == fix.Id) continue;
+                            if (fiConn.Category?.Id.Value != (long)BuiltInCategory.OST_PipeFitting) continue;
+                            if (EhTipoComBuchaLatao(fiConn.Symbol)) continue; // já especificado
 
-                            // Se já existe uma conexão a montante (joelho/tê), aplica tipo com bucha de latão ou marca no parâmetro
-                            if (owner is FamilyInstance fiConn &&
-                                fiConn.Category?.Id.Value == (long)BuiltInCategory.OST_PipeFitting)
+                            var tipoLr = fiConn.Symbol?.Family?.GetFamilySymbolIds()
+                                .Select(id => doc.GetElement(id) as FamilySymbol)
+                                .FirstOrDefault(fs => fs != null && EhTipoComBuchaLatao(fs));
+
+                            if (tipoLr == null)
                             {
-                                if (buchaSymbol != null && fiConn.Symbol.FamilyName == buchaSymbol.FamilyName)
-                                {
-                                    if (!buchaSymbol.IsActive) buchaSymbol.Activate();
-                                    try { fiConn.Symbol = buchaSymbol; } catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
-                                }
-                                GravarComentarioOuMarca(fiConn, null, "CONEXÃO C/ BUCHA DE LATÃO (LR)");
+                                semTipoLr++;
+                                RelatorioOperacao.RegistrarAviso($"Ponto de {fix.Symbol?.FamilyName}: a família '{fiConn.Symbol?.FamilyName}' não tem tipo com bucha de latão (LR) — especificar manualmente.", fiConn.Id);
+                                continue;
+                            }
+                            try
+                            {
+                                if (!tipoLr.IsActive) tipoLr.Activate();
+                                fiConn.ChangeTypeId(tipoLr.Id);
                                 buchasLataoAplicadas++;
                             }
-                            else if (owner is Pipe pipeTerminal)
-                            {
-                                GravarComentarioOuMarca(pipeTerminal, null, "PONTO DE UTILIZAÇÃO C/ BUCHA DE LATÃO");
-                                buchasLataoAplicadas++;
-                            }
+                            catch (System.Exception ex) { RelatorioOperacao.Registrar(ex, "Troca para tipo com bucha de latão", fiConn.Id); }
                         }
                     }
                 }
+                buchasSemTipo = semTipoLr;
             }
 
             // ------------------------------------------------------------------
@@ -265,25 +233,46 @@ namespace BahrHidro.Revit
             // ------------------------------------------------------------------
             if (opcoes.NumerarPecasEConexoes)
             {
+                // Auditoria E10: numeração estável e por sistema. Antes: todas as peças do modelo renumeradas por
+                // Z/X a cada execução (as tabelas mudavam) e Marcas digitadas pelo usuário eram sobrescritas.
+                // Agora: prefixo por disciplina (AF-P-001, ES-P-001...), ordem por sistema → nível → posição,
+                // peças com Marca do usuário preservadas e numeração existente do plugin mantida.
                 var pecas = new FilteredElementCollector(doc)
                     .WhereElementIsNotElementType()
                     .Where(e =>
                         e.Category?.Id.Value == (long)BuiltInCategory.OST_PipeFitting ||
                         e.Category?.Id.Value == (long)BuiltInCategory.OST_PipeAccessory)
-                    .OrderBy(e => (e.Location as LocationPoint)?.Point.Z ?? 0)
-                    .ThenBy(e => (e.Location as LocationPoint)?.Point.X ?? 0)
+                    .Where(e => !(((e as FamilyInstance)?.Symbol?.FamilyName ?? "").StartsWith("cx_", StringComparison.OrdinalIgnoreCase)))
+                    .Select(e => (Elemento: e, Codigo: BahrHidro.Core.Classification.SistemaHidraulicoClassifier.CodigoDisciplina(RevitSystemResolver.Resolver(e)),
+                                  Ponto: (e.Location as LocationPoint)?.Point ?? XYZ.Zero))
+                    .OrderBy(x => x.Codigo)
+                    .ThenBy(x => Math.Round(x.Ponto.Z, 1))
+                    .ThenBy(x => Math.Round(x.Ponto.X, 1))
+                    .ThenBy(x => Math.Round(x.Ponto.Y, 1))
                     .ToList();
 
-                int seq = 1;
-                foreach (var p in pecas)
+                var regexPlugin = new System.Text.RegularExpressions.Regex(@"^(AF|AQ|ES|VE|AP)-P-(\d{3,})$");
+                var proximo = new Dictionary<string, int>();
+                foreach (var x in pecas)
                 {
-                    string fam = ((p as FamilyInstance)?.Symbol?.FamilyName ?? p.Name ?? "").ToLowerInvariant();
-                    if (fam.StartsWith("cx_")) continue; // tratado na rotina de Caixas e Poços
-
-                    GravarComentarioOuMarca(p, $"P-{seq:000}", null);
-                    pecasNumeradas++;
-                    seq++;
+                    string marca = x.Elemento.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.AsString() ?? "";
+                    var m = regexPlugin.Match(marca);
+                    if (m.Success)
+                        proximo[m.Groups[1].Value] = Math.Max(proximo.TryGetValue(m.Groups[1].Value, out int n) ? n : 1, int.Parse(m.Groups[2].Value) + 1);
                 }
+                int preservadas = 0;
+                foreach (var x in pecas)
+                {
+                    string marca = x.Elemento.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.AsString() ?? "";
+                    if (regexPlugin.IsMatch(marca)) continue;                        // já numerada pelo plugin: estável
+                    if (!string.IsNullOrWhiteSpace(marca)) { preservadas++; continue; } // Marca do usuário
+                    int seq = proximo.TryGetValue(x.Codigo, out int s0) ? s0 : 1;
+                    GravarComentarioOuMarca(x.Elemento, $"{x.Codigo}-P-{seq:000}", null);
+                    proximo[x.Codigo] = seq + 1;
+                    pecasNumeradas++;
+                }
+                if (preservadas > 0)
+                    RelatorioOperacao.RegistrarAviso($"Numeração: {preservadas} peça(s) com Marca definida pelo usuário foram preservadas.");
             }
 
             if (opcoes.NumerarColunasVerticais)
@@ -539,9 +528,8 @@ namespace BahrHidro.Revit
 
             return
                 $"Execução concluída no modelo Revit 2026:\n" +
-                $"• Tubos cortados em barras comerciais: {tubosCortados} cortes ({luvasInseridas} luvas inseridas)\n" +
-                $"• Luvas invertidas pelo sentido do fluxo: {luvasInvertidas}\n" +
-                $"• Pontos com Bucha de Latão aplicada/especificada: {buchasLataoAplicadas}\n" +
+                $"• Tubos cortados em barras comerciais ({(string.IsNullOrEmpty(escopoCorte) ? "—" : escopoCorte)}; comprimento útil = barra − {opcoes.DescontoBolsaMetros:F2} m de bolsa): {tubosCortados} cortes ({luvasInseridas} luvas inseridas)\n" +
+                $"• Conexões trocadas para tipo com bucha de latão (LR): {buchasLataoAplicadas}{(buchasSemTipo > 0 ? $" — {buchasSemTipo} ponto(s) sem tipo LR na família (ver relatório)" : "")}\n" +
                 $"• Numeração automática: {pecasNumeradas} peças | {colunasNumeradas} colunas | {caixasNumeradas} caixas (CX_)\n" +
                 $"• Tubos tracejados na vista: {tubosTracejados} | Parâmetros unificados: {paramsUnificados}\n" +
                 $"• Trechos de ramais gerados por ambiente: {ramaisGerados}";
@@ -554,6 +542,19 @@ namespace BahrHidro.Revit
                 .Cast<Connector>()
                 .OrderBy(c => c.Origin.DistanceTo(alvo))
                 .FirstOrDefault();
+        }
+
+        private static bool ContemExtremidade(Pipe tubo, XYZ ponto)
+        {
+            if (tubo.Location is not LocationCurve lc) return false;
+            return lc.Curve.GetEndPoint(0).DistanceTo(ponto) < 1e-3 || lc.Curve.GetEndPoint(1).DistanceTo(ponto) < 1e-3;
+        }
+
+        private static bool EhTipoComBuchaLatao(FamilySymbol? fs)
+        {
+            if (fs == null) return false;
+            var p = BahrHidro.Core.Classification.SistemaHidraulicoClassifier.Tokenizar($"{fs.FamilyName} {fs.Name}");
+            return p.Contains("lr") || (p.Any(w => w.StartsWith("bucha")) && p.Any(w => w.StartsWith("lat"))) || p.Any(w => w.StartsWith("azul"));
         }
 
         private static void GravarComentarioOuMarca(Element el, string? marca, string? comentario)

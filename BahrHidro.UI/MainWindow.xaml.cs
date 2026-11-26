@@ -39,6 +39,8 @@ namespace BahrHidro.UI
 
         public MainWindow()
         {
+            // Criado antes de qualquer etapa que possa falhar, para nunca ficar nulo.
+            _tratamentoEsgotoVm = new BahrHidro.Presentation.ViewModels.TratamentoEsgotoViewModel(new BahrHidro.UI.Servicos.DialogServiceWpf(this));
             try { try { InitializeComponent();
             this.WindowState = System.Windows.WindowState.Maximized;
             this.Loaded += (s, e) =>
@@ -111,11 +113,9 @@ namespace BahrHidro.UI
                 .Select(f => new SewerFixtureViewModel { Name = f.Name, Uhc = f.UhcValue, MinDiameter = f.MinimumDiameterMm })
                 .ToList();
 SewerItemsControl.ItemsSource = _sewerFixtures;
-            if (SewageTipologia17076ComboBox != null)
-            {
-                SewageTipologia17076ComboBox.ItemsSource = BahrHidro.Core.Hydraulic.SewageTreatment.Nbr17076Parametros.Tabela1;
-                SewageTipologia17076ComboBox.SelectedIndex = 1; // Residência padrão médio
-            }
+            // MVVM: a aba de Tratamento de Esgoto é controlada por TratamentoEsgotoViewModel (BahrHidro.Presentation)
+            if (TratamentoEsgotoPainel != null) TratamentoEsgotoPainel.DataContext = _tratamentoEsgotoVm;
+            if (BtnCalcularTratamentoEsgoto != null) BtnCalcularTratamentoEsgoto.Command = _tratamentoEsgotoVm.CalcularCommand;
 
             RainwaterViewControl.CalculoAtualizado += AtualizarResumoPluvialNoMemorial;
             Loaded += async (_, _) => await AtualizarStatusCatalogoInicioAsync();
@@ -223,7 +223,7 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
                     "Reservatorios" => "Etapa 1 de 5 • Reservatórios (NBR 5626)",
                     "AguaFria" => "Etapa 2 de 5 • Água Fria (NBR 5626)",
                     "Bomba" => "Etapa 2B • Pressurização & Bomba",
-                    "AguaQuente" => "Etapa 3 de 5 • Água Quente & Boiler (NBR 7198)",
+                    "AguaQuente" => "Etapa 3 de 5 • Água Quente & Boiler (NBR 5626:2020)",
                     "Esgoto" => "Etapa 4 de 5 • Esgoto Sanitário (NBR 8160)",
                     "Pluvial" => "Etapa 5 de 5 • Calhas & Pluvial (NBR 10844)",
                     "CaixaGordura" => "Etapa 4 de 5 • Esgoto Sanitário (NBR 8160)",
@@ -3512,9 +3512,9 @@ VerificarPressaoEstaticaMaximaVrp();
 
             var dlg = new Microsoft.Win32.SaveFileDialog
             {
-                Title = "Salvar Memorial de Cálculo Térmico (NBR 7198 / NBR 15569)",
+                Title = "Salvar Memorial de Cálculo Térmico (NBR 5626:2020 / NBR 15569)",
                 Filter = "Arquivo de Texto (*.txt)|*.txt",
-                FileName = "Memorial_Aquecimento_Agua_NBR7198_NBR15569.txt"
+                FileName = "Memorial_Aquecimento_Agua_NBR5626_NBR15569.txt"
             };
 
             if (dlg.ShowDialog() == true)
@@ -3552,7 +3552,11 @@ VerificarPressaoEstaticaMaximaVrp();
                     1 => BahrHidro.Core.Hydraulic.Pumping.ReservoirBuildingTypology.ResidencialMultifamiliar,
                     2 => BahrHidro.Core.Hydraulic.Pumping.ReservoirBuildingTypology.ComercialEscritorio,
                     3 => BahrHidro.Core.Hydraulic.Pumping.ReservoirBuildingTypology.HotelPousada,
+#pragma warning disable CS0618
                     4 => BahrHidro.Core.Hydraulic.Pumping.ReservoirBuildingTypology.EscolaHospital,
+#pragma warning restore CS0618
+                    5 => BahrHidro.Core.Hydraulic.Pumping.ReservoirBuildingTypology.EscolaExternato,
+                    6 => BahrHidro.Core.Hydraulic.Pumping.ReservoirBuildingTypology.Hospital,
                     _ => BahrHidro.Core.Hydraulic.Pumping.ReservoirBuildingTypology.ResidencialMultifamiliar
                 };
 
@@ -3615,118 +3619,8 @@ VerificarPressaoEstaticaMaximaVrp();
             }
         }
 
-        private string _lastSewageTreatmentMemorialText = "";
-        private BahrHidro.Core.Hydraulic.SewageTreatment.SewageTreatmentResult? _lastSewageTreatmentResult;
-
-        private static double ParseSewageDouble(string? raw, double fallback)
-        {
-            if (string.IsNullOrWhiteSpace(raw)) return fallback;
-            string cleaned = raw.Trim().Replace(',', '.');
-            return double.TryParse(cleaned, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v)
-                ? v
-                : fallback;
-        }
-
-        private static int ParseSewageInt(string? raw, int fallback)
-        {
-            if (string.IsNullOrWhiteSpace(raw)) return fallback;
-            return int.TryParse(raw.Trim(), out int v) ? v : fallback;
-        }
-
-        private void CalcularTratamentoEsgoto_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                var typology = (SewageTypologyComboBox?.SelectedIndex ?? 1) switch
-                {
-                    0 => BahrHidro.Core.Hydraulic.SewageTreatment.SewageBuildingTypology.ResidenciaPadraoAlto,
-                    1 => BahrHidro.Core.Hydraulic.SewageTreatment.SewageBuildingTypology.ResidenciaPadraoMedio,
-                    2 => BahrHidro.Core.Hydraulic.SewageTreatment.SewageBuildingTypology.ResidenciaPadraoBaixo,
-                    3 => BahrHidro.Core.Hydraulic.SewageTreatment.SewageBuildingTypology.HotelPousada,
-                    4 => BahrHidro.Core.Hydraulic.SewageTreatment.SewageBuildingTypology.ComercialEscritorio,
-                    5 => BahrHidro.Core.Hydraulic.SewageTreatment.SewageBuildingTypology.EscolaExternato,
-                    6 => BahrHidro.Core.Hydraulic.SewageTreatment.SewageBuildingTypology.FabricaIndustria,
-                    _ => BahrHidro.Core.Hydraulic.SewageTreatment.SewageBuildingTypology.ResidenciaPadraoMedio
-                };
-
-                var tempBand = (SewageTempBandComboBox?.SelectedIndex ?? 1) switch
-                {
-                    0 => BahrHidro.Core.Hydraulic.SewageTreatment.ColdMonthTemperatureBand.MenorOuIgual10C,
-                    1 => BahrHidro.Core.Hydraulic.SewageTreatment.ColdMonthTemperatureBand.Entre10e20C,
-                    2 => BahrHidro.Core.Hydraulic.SewageTreatment.ColdMonthTemperatureBand.MaiorQue20C,
-                    _ => BahrHidro.Core.Hydraulic.SewageTreatment.ColdMonthTemperatureBand.Entre10e20C
-                };
-
-                int cleaningYears = (SewageCleaningYearsComboBox?.SelectedIndex ?? 0) + 1;
-
-                var soil = (SewageSoilProfileComboBox?.SelectedIndex ?? 1) switch
-                {
-                    0 => BahrHidro.Core.Hydraulic.SewageTreatment.SoilPercolationProfile.AreiaGrossaPedregulho,
-                    1 => BahrHidro.Core.Hydraulic.SewageTreatment.SoilPercolationProfile.AreiaFinaSilteArenoso,
-                    2 => BahrHidro.Core.Hydraulic.SewageTreatment.SoilPercolationProfile.SilteArgiloso,
-                    3 => BahrHidro.Core.Hydraulic.SewageTreatment.SoilPercolationProfile.ArgilaArenosa,
-                    4 => BahrHidro.Core.Hydraulic.SewageTreatment.SoilPercolationProfile.ArgilaCompactaImpermeavel,
-                    _ => BahrHidro.Core.Hydraulic.SewageTreatment.SoilPercolationProfile.AreiaFinaSilteArenoso
-                };
-
-                var input = new BahrHidro.Core.Hydraulic.SewageTreatment.SewageTreatmentInput(
-                    Typology: typology,
-                    OccupantsCount: ParseSewageInt(SewageOccupantsTextBox?.Text, 10),
-                    KitchenSinksCount: ParseSewageInt(SewageKitchenSinksTextBox?.Text, 2),
-                    TemperatureBand: tempBand,
-                    CleaningIntervalYears: cleaningYears,
-                    SoilProfile: soil,
-                    WaterTableDepthMeters: ParseSewageDouble(SewageWaterTableTextBox?.Text, 4.5),
-                    PreferredSumidouroDiameterMeters: ParseSewageDouble(SewageSumidouroDiaTextBox?.Text, 1.50),
-                    ColdMonthTemperatureC: ParseOpcionalPtBr(SewageTempCelsiusTextBox?.Text),
-                    PercolationRateMinPerMeter: ParseOpcionalPtBr(SewagePercolacaoTextBox?.Text),
-                    Norma: (SewageNormaComboBox?.SelectedIndex ?? 0) == 0
-                        ? BahrHidro.Core.Hydraulic.SewageTreatment.NormaTratamentoIndividual.Nbr17076de2024
-                        : BahrHidro.Core.Hydraulic.SewageTreatment.NormaTratamentoIndividual.Nbr7229e13969Legado,
-                    TipologiaNbr17076: (SewageTipologia17076ComboBox?.SelectedItem as BahrHidro.Core.Hydraulic.SewageTreatment.ContribuicaoNbr17076)?.Tipo);
-
-                var res = BahrHidro.Core.Hydraulic.SewageTreatment.SewageTreatmentAndGreaseTrapCalculator.Calculate(input);
-                _lastSewageTreatmentResult = res;
-                _lastSewageTreatmentMemorialText = res.TechnicalMemorialText;
-
-                if (SewageTreatmentResultText != null)
-                {
-                    SewageTreatmentResultText.Text = res.TechnicalMemorialText;
-                }
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Erro ao calcular tratamento de esgoto e caixa de gordura:\n{ex.Message}", "Smart Hidro — Tratamento de Esgoto", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-        }
-
-        private static double? ParseOpcionalPtBr(string? texto)
-        {
-            if (string.IsNullOrWhiteSpace(texto)) return null;
-            return double.TryParse(texto.Trim().Replace('.', ','), System.Globalization.NumberStyles.Float, PtBr, out double v) ? v : null;
-        }
-
-        private void ExportarMemorialTratamentoEsgoto_Click(object sender, RoutedEventArgs e)
-        {
-            if (string.IsNullOrWhiteSpace(_lastSewageTreatmentMemorialText))
-                CalcularTratamentoEsgoto_Click(sender, e);
-
-            if (string.IsNullOrWhiteSpace(_lastSewageTreatmentMemorialText))
-                return;
-
-            var dlg = new Microsoft.Win32.SaveFileDialog
-            {
-                Title = "Salvar Memorial de Caixa de Gordura, Fossa, Filtro e Sumidouro",
-                Filter = "Arquivo de Texto (*.txt)|*.txt",
-                FileName = "Memorial_Tratamento_Esgoto_NBR8160_NBR7229_NBR13969.txt"
-            };
-
-            if (dlg.ShowDialog() == true)
-            {
-                System.IO.File.WriteAllText(dlg.FileName, _lastSewageTreatmentMemorialText, System.Text.Encoding.UTF8);
-                MessageBox.Show($"Memorial de Tratamento de Esgoto exportado com sucesso!\n\nArquivo: {dlg.FileName}", "Smart Hidro — Tratamento de Esgoto", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-        }
+        // MVVM: estado e lógica da aba de Tratamento de Esgoto vivem no ViewModel (testável sem WPF).
+        private readonly BahrHidro.Presentation.ViewModels.TratamentoEsgotoViewModel _tratamentoEsgotoVm;
 
         private void GerarMemorialUnificadoDocx_Click(object sender, RoutedEventArgs e)
         {
@@ -3738,8 +3632,8 @@ VerificarPressaoEstaticaMaximaVrp();
                         CalcularReservatoriosBombas_Click(sender, e);
                     if (_lastThermalResult == null && ThermalOccupantsTextBox != null)
                         CalcularAquecimentoTermico_Click(sender, e);
-                    if (_lastSewageTreatmentResult == null && SewageOccupantsTextBox != null)
-                        CalcularTratamentoEsgoto_Click(sender, e);
+                    if (_tratamentoEsgotoVm.UltimoResultado == null && SewageOccupantsTextBox != null)
+                        _tratamentoEsgotoVm.Calcular();
                 }
 
                 var pt = new System.Globalization.CultureInfo("pt-BR");
@@ -3828,7 +3722,7 @@ VerificarPressaoEstaticaMaximaVrp();
                     PumpingResult: _lastReservoirResult,
                     ThermalResult: _lastThermalResult,
                     Sewage3DRows: sewage3DRows,
-                    SewageTreatmentResult: _lastSewageTreatmentResult,
+                    SewageTreatmentResult: _tratamentoEsgotoVm.UltimoResultado,
                     ClashAndSinapiRows: clashAndSinapiRows);
 
                 var dlg = new Microsoft.Win32.SaveFileDialog
@@ -3991,12 +3885,12 @@ VerificarPressaoEstaticaMaximaVrp();
             if (_revitBridge == null) return;
             try
             {
-                if (_lastSewageTreatmentResult == null)
-                    CalcularTratamentoEsgoto_Click(sender, e);
-                if (_lastSewageTreatmentResult == null)
+                if (_tratamentoEsgotoVm.UltimoResultado == null)
+                    _tratamentoEsgotoVm.Calcular();
+                if (_tratamentoEsgotoVm.UltimoResultado == null)
                     return;
 
-                var res = await _revitBridge.PlaceSewageTreatmentTrainIn3D(_lastSewageTreatmentResult);
+                var res = await _revitBridge.PlaceSewageTreatmentTrainIn3D(_tratamentoEsgotoVm.UltimoResultado);
                 MessageBox.Show(res.Summary, "Smart Hidro — Tratamento de Esgoto 3D", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)

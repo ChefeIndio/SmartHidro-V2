@@ -37,11 +37,12 @@ namespace BahrHidro.Core.Hydraulic.HotWater
             // 1. Define o consumo diário per capita de água quente (L/dia) segundo normas
             double litersPerPerson = profile switch
             {
-                BuildingProfile.ResidenciaUnifamiliar => 45.0,
-                BuildingProfile.Apartamento => 60.0,
-                BuildingProfile.Alojamento => 45.0,
-                BuildingProfile.Hotel => 60.0,
-                BuildingProfile.Hospital => 125.0,
+                // Auditoria E1: fonte única ConsumoAguaQuenteReferencia (antes: hotel 60 L, divergindo da outra calculadora)
+                BuildingProfile.ResidenciaUnifamiliar => ConsumoAguaQuenteReferencia.Obter("Residência"),
+                BuildingProfile.Apartamento => ConsumoAguaQuenteReferencia.Obter("Apartamento"),
+                BuildingProfile.Alojamento => ConsumoAguaQuenteReferencia.Obter("Alojamento provisório"),
+                BuildingProfile.Hotel => ConsumoAguaQuenteReferencia.Obter("Hotel (sem cozinha e lavanderia)"),
+                BuildingProfile.Hospital => ConsumoAguaQuenteReferencia.Obter("Hospital"),
                 _ => 45.0
             };
 

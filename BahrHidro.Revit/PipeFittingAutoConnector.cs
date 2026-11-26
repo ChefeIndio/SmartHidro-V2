@@ -8,22 +8,35 @@ namespace BahrHidro.Revit
 {
     public static class PipeFittingAutoConnector
     {
+        // ---------------------------------------------------------------------------------------
+        // Auditoria E8: esta rotina era chamada a CADA tubo criado e, a cada chamada, (1) verificava/carregava
+        // famílias — varrendo a biblioteca do disco se faltasse transição —, (2) alterava as regras de TODOS os
+        // tipos de tubo do projeto e (3) escolhia a primeira conexão do tipo certo, sem olhar material
+        // (podia pôr joelho de esgoto/aço em tubo de PVC de pressão). Agora: saída imediata quando o tipo já
+        // tem regras; apenas o tipo usado; conexões compatíveis com material e disciplina.
+        // ---------------------------------------------------------------------------------------
         public static bool EnsureElbowRoutingPreference(Document doc, ElementId pipeTypeId)
         {
-            if (doc == null) return false;
+            if (doc == null || pipeTypeId == ElementId.InvalidElementId) return false;
+            if (doc.GetElement(pipeTypeId) is not PipeType targetPt) return false;
+
+            if (TemRegrasValidas(doc, targetPt)) return true; // caminho rápido (chamadas repetidas)
+
             FamilyLoader.EnsureEssentialFittings(doc);
+            return EnsureRoutingPreferences(doc, targetPt);
+        }
 
-            bool anyOk = false;
-            if (pipeTypeId != ElementId.InvalidElementId && doc.GetElement(pipeTypeId) is PipeType targetPt)
-                anyOk = EnsureRoutingPreferences(doc, targetPt);
-
-            // Garante regras de conexão em todos os PipeTypes do projeto
-            foreach (var pt in new FilteredElementCollector(doc).OfClass(typeof(PipeType)).Cast<PipeType>())
+        private static bool TemRegrasValidas(Document doc, PipeType pt)
+        {
+            var rpm = pt.RoutingPreferenceManager;
+            if (rpm == null) return false;
+            bool Grupo(RoutingPreferenceRuleGroupType g)
             {
-                if (EnsureRoutingPreferences(doc, pt))
-                    anyOk = true;
+                if (rpm.GetNumberOfRules(g) == 0) return false;
+                var r = rpm.GetRule(g, 0);
+                return r != null && doc.GetElement(r.MEPPartId) is FamilySymbol fs && fs.IsActive;
             }
-            return anyOk;
+            return Grupo(RoutingPreferenceRuleGroupType.Elbows) && Grupo(RoutingPreferenceRuleGroupType.Junctions);
         }
 
         public static bool EnsureRoutingPreferences(Document doc, PipeType? pipeType)
@@ -41,10 +54,49 @@ namespace BahrHidro.Revit
 
             if (fittingSymbols.Count == 0) return false;
 
+            // Compatibilidade de material e disciplina com o tipo de tubo
+            fittingSymbols = OrdenarPorCompatibilidade(pipeType, fittingSymbols);
+
             bool okElbow = EnsureRuleGroup(doc, rpm, fittingSymbols, RoutingPreferenceRuleGroupType.Elbows, PartType.Elbow, new[] { "joelho", "elbow", "curva" });
             EnsureRuleGroup(doc, rpm, fittingSymbols, RoutingPreferenceRuleGroupType.Junctions, PartType.Tee, new[] { "te ", "tê", "tee", "junção", "juncao" });
-            EnsureRuleGroup(doc, rpm, fittingSymbols, RoutingPreferenceRuleGroupType.Transitions, PartType.Transition, new[] { "redu", "transi", "bucha", "luva" });
+            EnsureRuleGroup(doc, rpm, fittingSymbols, RoutingPreferenceRuleGroupType.Transitions, PartType.Transition, new[] { "redu", "transi", "bucha" });
             return okElbow;
+        }
+
+        private static readonly string[] Materiais = { "cpvc", "ppr", "pex", "pvc", "cobre", "copper", "galv", "aco", "steel", "ferro", "pead", "hdpe" };
+        private static readonly string[] TermosEsgoto = { "sanit", "esgoto", "dwv", "sewer", "drain", "wye", "junção 45", "juncao 45" };
+
+        private static List<FamilySymbol> OrdenarPorCompatibilidade(PipeType pt, List<FamilySymbol> simbolos)
+        {
+            string nomeTubo = RemoverAcentosSimples($"{pt.Name} {pt.FamilyName}").ToLowerInvariant();
+            string? material = Materiais.FirstOrDefault(m => nomeTubo.Contains(m));
+            bool tuboEsgoto = TermosEsgoto.Any(t => nomeTubo.Contains(t)) || nomeTubo.Contains("vent");
+
+            int Pontuacao(FamilySymbol fs)
+            {
+                string n = RemoverAcentosSimples($"{fs.FamilyName} {fs.Name}").ToLowerInvariant();
+                bool conexaoEsgoto = TermosEsgoto.Any(t => n.Contains(t));
+                int pontos = 0;
+                if (conexaoEsgoto == tuboEsgoto) pontos += 10; else pontos -= 20; // disciplina incompatível: evitar
+                if (material != null)
+                {
+                    if (n.Contains(material)) pontos += 5;
+                    else if (Materiais.Any(m => m != material && n.Contains(m) && !(material == "cpvc" && m == "pvc"))) pontos -= 5;
+                }
+                return pontos;
+            }
+
+            return simbolos.OrderByDescending(Pontuacao).ToList();
+        }
+
+        private static string RemoverAcentosSimples(string texto)
+        {
+            var normalized = texto.Normalize(System.Text.NormalizationForm.FormD);
+            var sb = new System.Text.StringBuilder(normalized.Length);
+            foreach (char c in normalized)
+                if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)
+                    sb.Append(c);
+            return sb.ToString();
         }
 
         private static bool EnsureRuleGroup(
@@ -72,6 +124,7 @@ namespace BahrHidro.Revit
                 }
             }
 
+            // "symbols" já vem ordenado por compatibilidade de material/disciplina
             FamilySymbol? symbol = symbols.FirstOrDefault(s =>
             {
                 var p = s.Family?.get_Parameter(BuiltInParameter.FAMILY_CONTENT_PART_TYPE);
@@ -93,6 +146,7 @@ namespace BahrHidro.Revit
             }
 
             rpm.AddRule(groupType, new RoutingPreferenceRule(symbol.Id, $"Regra Automática Smart Hidro ({groupType})"), 0);
+            RelatorioOperacao.RegistrarAviso($"Preferência de traçado criada no tipo de tubo: {groupType} → {symbol.FamilyName} ({symbol.Name}). Confira se é a conexão desejada.");
             return true;
         }
 

@@ -233,9 +233,10 @@ namespace BahrHidro.Revit
 
                 double diamBarriletePes = 32.0 / 304.8; // DN 32 mm
                 double diamSubRamalPes = 25.0 / 304.8; // DN 25 mm
-                double distMinimaTrecho = 0.25;        // ~7,6 cm (evita micro-tubos que falham conexão)
+                // Auditoria E6: 7,6 cm era menor que duas conexões DN 25; 15 cm garante espaço para os encaixes.
+                double distMinimaTrecho = 0.15 / 0.3048;
 
-                var pontasPorGrupo = new List<(XYZ Inicio, XYZ Fim, Pipe TuboInicio, Pipe TuboFim)>();
+                var pontasPorGrupo = new List<(XYZ Inicio, XYZ Fim, Pipe TuboInicio, Pipe TuboFim, XYZ Direcao)>();
 
 
                 foreach (var grupo in gruposPorParede)
@@ -332,11 +333,11 @@ namespace BahrHidro.Revit
                         var hFim = horizontaisParede.Last();
                         XYZ pIni = (hIni.Location as LocationCurve)!.Curve.GetEndPoint(0);
                         XYZ pFim = (hFim.Location as LocationCurve)!.Curve.GetEndPoint(1);
-                        pontasPorGrupo.Add((pIni, pFim, hIni, hFim));
+                        pontasPorGrupo.Add((pIni, pFim, hIni, hFim, dir));
                     }
                     else if (descidas.Count == 1)
                     {
-                        pontasPorGrupo.Add((descidas[0].Topo, descidas[0].Topo, descidas[0].SubRamal, descidas[0].SubRamal));
+                        pontasPorGrupo.Add((descidas[0].Topo, descidas[0].Topo, descidas[0].SubRamal, descidas[0].SubRamal, dir));
                     }
                 }
 
@@ -361,9 +362,13 @@ namespace BahrHidro.Revit
                         if (melhor.PtA.DistanceTo(melhor.PtB) < distMinimaTrecho || melhor.PtA.DistanceTo(melhor.PtB) > 15.0)
                             continue;
 
-                        XYZ canto = new XYZ(melhor.PtB.X, melhor.PtA.Y, zBarrilete);
-                        if (melhor.PtA.DistanceTo(canto) > distMinimaTrecho && canto.DistanceTo(melhor.PtB) > distMinimaTrecho)
+                        // Auditoria E6: o canto era (PtB.X, PtA.Y) — só correto para paredes alinhadas aos eixos globais.
+                        // Agora é a interseção das direções reais das duas paredes no plano.
+                        XYZ? canto = IntersecaoNoPlano(melhor.PtA, gA.Direcao, melhor.PtB, gB.Direcao, zBarrilete);
+                        if (canto != null && melhor.PtA.DistanceTo(canto) > distMinimaTrecho && canto.DistanceTo(melhor.PtB) > distMinimaTrecho &&
+                            melhor.PtA.DistanceTo(canto) < 15.0 && canto.DistanceTo(melhor.PtB) < 15.0)
                         {
+                            RelatorioOperacao.RegistrarAviso("Interligação entre paredes criada: verifique no encontro com o barrilete de cada parede a substituição do joelho por tê.", melhor.TuboA.Id);
                             try
                             {
                                 Pipe pL1 = Pipe.Create(doc, coldSys.Id, pipeType.Id, level.Id, melhor.PtA, canto);
@@ -422,8 +427,9 @@ namespace BahrHidro.Revit
             {
                 if (w.Location is LocationCurve lc && lc.Curve is Line line)
                 {
-                    XYZ p0 = new XYZ(line.GetEndPoint(0).X, line.GetEndPoint(0).Y, 0);
-                    XYZ p1 = new XYZ(line.GetEndPoint(1).X, line.GetEndPoint(1).Y, 0);
+                    XYZ desloc = DeslocamentoAteEixoCentral(w, null);
+                    XYZ p0 = new XYZ(line.GetEndPoint(0).X + desloc.X, line.GetEndPoint(0).Y + desloc.Y, 0);
+                    XYZ p1 = new XYZ(line.GetEndPoint(1).X + desloc.X, line.GetEndPoint(1).Y + desloc.Y, 0);
                     if (p0.DistanceTo(p1) > 0.1)
                         resultado.Add(($"HOST_{w.Id.Value}", Line.CreateBound(p0, p1)));
                 }
@@ -450,10 +456,11 @@ namespace BahrHidro.Revit
                 {
                     if (lw.Location is LocationCurve lc && lc.Curve is Line line)
                     {
+                        XYZ desloc = DeslocamentoAteEixoCentral(lw, tf);
                         XYZ g0 = tf.OfPoint(line.GetEndPoint(0));
                         XYZ g1 = tf.OfPoint(line.GetEndPoint(1));
-                        XYZ p0 = new XYZ(g0.X, g0.Y, 0);
-                        XYZ p1 = new XYZ(g1.X, g1.Y, 0);
+                        XYZ p0 = new XYZ(g0.X + desloc.X, g0.Y + desloc.Y, 0);
+                        XYZ p1 = new XYZ(g1.X + desloc.X, g1.Y + desloc.Y, 0);
                         if (p0.DistanceTo(p1) > 0.1)
                             resultado.Add(($"LINK_{link.Id.Value}_{lw.Id.Value}", Line.CreateBound(p0, p1)));
                     }
@@ -576,6 +583,52 @@ namespace BahrHidro.Revit
                     ? $"\n\n⚠ {tubosIndefinidos} tubo(s) com sistema não classificado (ex.: 'Other') NÃO foram incluídos. " +
                       "Atribua um Tipo de Sistema de Água Fria a eles para considerá-los."
                     : "");
+        }
+
+        /// <summary>
+        /// Auditoria E6: a linha de localização da parede só coincide com o eixo quando "Linha de localização"
+        /// é "Eixo da parede"; nas demais opções (face de acabamento, núcleo) o tubo caía na face. Retorna o
+        /// deslocamento horizontal (coordenadas do hospedeiro) da linha de localização até o eixo central.
+        /// O sinal de GetOffsetForLocationLine é calibrado pela face externa, que deve ficar do lado de Orientation.
+        /// </summary>
+        private static XYZ DeslocamentoAteEixoCentral(Wall w, Transform? tf)
+        {
+            try
+            {
+                int ll = w.get_Parameter(BuiltInParameter.WALL_KEY_REF_PARAM)?.AsInteger() ?? (int)WallLocationLine.WallCenterline;
+                if (ll == (int)WallLocationLine.WallCenterline) return XYZ.Zero;
+
+                double offset;
+                var cs = w.WallType?.GetCompoundStructure();
+                if (cs != null)
+                {
+                    offset = cs.GetOffsetForLocationLine((WallLocationLine)ll);
+                    if (cs.GetOffsetForLocationLine(WallLocationLine.FinishFaceExterior) < 0) offset = -offset; // calibra o sinal
+                }
+                else
+                {
+                    offset = ll == (int)WallLocationLine.FinishFaceExterior ? w.Width / 2.0
+                           : ll == (int)WallLocationLine.FinishFaceInterior ? -w.Width / 2.0 : 0.0;
+                }
+
+                XYZ n = tf != null ? tf.OfVector(w.Orientation) : w.Orientation;
+                n = new XYZ(n.X, n.Y, 0);
+                if (n.GetLength() < 1e-6) return XYZ.Zero;
+                return n.Normalize().Multiply(-offset);
+            }
+            catch (Autodesk.Revit.Exceptions.InvalidOperationException)
+            {
+                return XYZ.Zero; // estrutura não homogênea verticalmente (ex.: parede empilhada): mantém a linha
+            }
+        }
+
+        /// <summary>Interseção de duas retas no plano XY (cota z dada); null se forem paralelas.</summary>
+        private static XYZ? IntersecaoNoPlano(XYZ pA, XYZ dA, XYZ pB, XYZ dB, double z)
+        {
+            double cruz = dA.X * dB.Y - dA.Y * dB.X;
+            if (Math.Abs(cruz) < 1e-6) return null;
+            double t = ((pB.X - pA.X) * dB.Y - (pB.Y - pA.Y) * dB.X) / cruz;
+            return new XYZ(pA.X + dA.X * t, pA.Y + dA.Y * t, z);
         }
 
         private static Connector? ObterConectorProximo(Pipe pipe, XYZ alvo)

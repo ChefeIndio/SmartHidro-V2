@@ -219,7 +219,7 @@ namespace BahrHidro.Revit
                 }
 
                 // =========================================================
-                // 2. REDE DE ÁGUA QUENTE (NBR 7198 + Isolamento Térmico Automático)
+                // 2. REDE DE ÁGUA QUENTE (NBR 5626:2020 + Isolamento Térmico Automático)
                 // =========================================================
                 var hwPipes = new List<Pipe>();
                 var hwZones = zones.Where(z => z.HotWaterFixtures.Count > 0).ToList();

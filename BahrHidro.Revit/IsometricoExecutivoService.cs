@@ -333,6 +333,11 @@ namespace BahrHidro.Revit
 
             foreach (var sp in spaces)
             {
+                // Auditoria E9: Space no mesmo lugar de um Room gerava um segundo isométrico do mesmo ambiente.
+                XYZ? pontoSpace = (sp.Location as LocationPoint)?.Point;
+                if (pontoSpace != null && hostRooms.Any(r => { try { return r.IsPointInRoom(pontoSpace); } catch (System.Exception) { return false; } }))
+                    continue;
+
                 string nome = sp.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString() ?? sp.Name ?? "Espaço";
                 string num = sp.Number ?? "";
                 string rotulo = string.IsNullOrWhiteSpace(num) ? nome : $"{nome} {num}".Trim();
@@ -382,8 +387,9 @@ namespace BahrHidro.Revit
                     BoundingBoxXYZ? bbLocal = lr.get_BoundingBox(null);
                     BoundingBoxXYZ? bbGlobal = bbLocal == null ? null : new BoundingBoxXYZ
                     {
-                        Min = totalTf.OfPoint(bbLocal.Min),
-                        Max = totalTf.OfPoint(bbLocal.Max)
+                        // Auditoria E9: com vínculo rotacionado, transformar só Min/Max inverte ou encolhe a caixa.
+                        Min = CaixaTransformada(bbLocal, totalTf).Min,
+                        Max = CaixaTransformada(bbLocal, totalTf).Max
                     };
 
                     lista.Add(new AmbienteDetectado
@@ -498,6 +504,21 @@ namespace BahrHidro.Revit
             return pts;
         }
 
+        private static (XYZ Min, XYZ Max) CaixaTransformada(BoundingBoxXYZ bb, Transform tf)
+        {
+            double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
+            double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
+            foreach (double x in new[] { bb.Min.X, bb.Max.X })
+                foreach (double y in new[] { bb.Min.Y, bb.Max.Y })
+                    foreach (double z in new[] { bb.Min.Z, bb.Max.Z })
+                    {
+                        XYZ p = tf.OfPoint(new XYZ(x, y, z));
+                        minX = Math.Min(minX, p.X); minY = Math.Min(minY, p.Y); minZ = Math.Min(minZ, p.Z);
+                        maxX = Math.Max(maxX, p.X); maxY = Math.Max(maxY, p.Y); maxZ = Math.Max(maxZ, p.Z);
+                    }
+            return (new XYZ(minX, minY, minZ), new XYZ(maxX, maxY, maxZ));
+        }
+
         private static bool PontoPertoDaCaixa(XYZ pt, BoundingBoxXYZ bb, double margemXY, double margemZ)
         {
             return pt.X >= bb.Min.X - margemXY && pt.X <= bb.Max.X + margemXY &&
@@ -585,7 +606,10 @@ namespace BahrHidro.Revit
                 catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
             }
 
-            foreach (var el in alvos)
+            // Auditoria E9: cores por FILTRO de tipo de sistema (atualiza sozinho para tubos novos e não incha o
+            // modelo). A sobreposição elemento a elemento fica só para o que o filtro não cobre (ex.: aparelhos).
+            var cobertosPorFiltro = AplicarFiltrosDeSistema(doc, view3d, alvos);
+            foreach (var el in alvos.Where(e => !cobertosPorFiltro.Contains(e.Id)))
             {
                 // Auditoria C8: cor pela classificação MEP (antes "Domestic Cold Water" saía marrom, como esgoto).
                 var cor = DetalhamentoFinoPlanner.ObterCorSistemaABNT(RevitSystemResolver.Resolver(el));
@@ -690,6 +714,66 @@ namespace BahrHidro.Revit
             }
 
             return new RefinoIsometricoResultado(view3d.IsLocked, tagsInseridas, aviso);
+        }
+
+        private static readonly BuiltInCategory[] CategoriasFiltroSistema =
+        {
+            BuiltInCategory.OST_PipeCurves, BuiltInCategory.OST_PipeFitting,
+            BuiltInCategory.OST_PipeAccessory, BuiltInCategory.OST_FlexPipeCurves
+        };
+
+        /// <summary>
+        /// Cria/reaproveita um filtro de vista por Tipo de Sistema de Tubulação presente no setor e aplica a
+        /// cor ABNT correspondente. Retorna os elementos cobertos pelos filtros.
+        /// </summary>
+        private static HashSet<ElementId> AplicarFiltrosDeSistema(Document doc, View3D vista, IEnumerable<Element> elementos)
+        {
+            var cobertos = new HashSet<ElementId>();
+            var categorias = CategoriasFiltroSistema.Select(c => new ElementId(c)).ToList();
+            var paramSistema = new ElementId(BuiltInParameter.RBS_PIPING_SYSTEM_TYPE_PARAM);
+
+            var porSistema = elementos
+                .Where(e => e.Category != null && CategoriasFiltroSistema.Any(c => e.Category.Id.Value == (long)c))
+                .Select(e => (Elemento: e, Sistema: e.get_Parameter(BuiltInParameter.RBS_PIPING_SYSTEM_TYPE_PARAM)?.AsElementId()))
+                .Where(x => x.Sistema != null && x.Sistema != ElementId.InvalidElementId)
+                .GroupBy(x => x.Sistema!.Value);
+
+            var filtrosExistentes = new FilteredElementCollector(doc).OfClass(typeof(ParameterFilterElement))
+                .Cast<ParameterFilterElement>().ToDictionary(f => f.Name, f => f, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var grupo in porSistema)
+            {
+                if (doc.GetElement(new ElementId(grupo.Key)) is not PipingSystemType tipoSistema) continue;
+                string nomeFiltro = SanitizarNomeVista($"Smart Hidro - Sistema {tipoSistema.Name}");
+                try
+                {
+                    if (!filtrosExistentes.TryGetValue(nomeFiltro, out var filtro))
+                    {
+                        var regra = ParameterFilterRuleFactory.CreateEqualsRule(paramSistema, tipoSistema.Id);
+                        filtro = ParameterFilterElement.Create(doc, nomeFiltro, categorias, new ElementParameterFilter(regra));
+                        filtrosExistentes[nomeFiltro] = filtro;
+                    }
+                    if (!vista.GetFilters().Contains(filtro.Id)) vista.AddFilter(filtro.Id);
+
+                    var disciplina = RevitSystemResolver.DeClassificacao(tipoSistema.SystemClassification);
+                    if (disciplina == BahrHidro.Core.Classification.DisciplinaHidraulica.Indefinida)
+                        disciplina = BahrHidro.Core.Classification.SistemaHidraulicoClassifier.ClassificarPorNome(tipoSistema.Name);
+                    var cor = DetalhamentoFinoPlanner.ObterCorSistemaABNT(disciplina);
+                    var ogs = new OverrideGraphicSettings();
+                    var c = new Color(cor.R, cor.G, cor.B);
+                    ogs.SetProjectionLineColor(c);
+                    ogs.SetCutLineColor(c);
+                    ogs.SetProjectionLineWeight(cor.LineWeight);
+                    vista.SetFilterOverrides(filtro.Id, ogs);
+
+                    foreach (var x in grupo) cobertos.Add(x.Elemento.Id);
+                }
+                catch (System.Exception ex)
+                {
+                    RelatorioOperacao.Registrar(ex, $"Filtro de vista do sistema '{tipoSistema.Name}' (usada cor por elemento)");
+                }
+            }
+            return cobertos;
         }
 
         private static BoundingBoxXYZ? CalcularCaixaSetor(IList<Element> elementos, double margemPes)

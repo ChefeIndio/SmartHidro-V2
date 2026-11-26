@@ -138,7 +138,7 @@ namespace BahrHidro.Core.Reporting
                 ("Empreendimento / Arquivo BIM", projectTitle),
                 ("Responsável / Origem", string.IsNullOrWhiteSpace(data.ClientOrAuthor) ? "Engenharia Hidrossanitária — Smart Hidro BIM" : data.ClientOrAuthor),
                 ("Data de Consolidação", issueDate),
-                ("Normas Aplicáveis", "ABNT NBR 5626 (Água Fria), NBR 7198 (Água Quente), NBR 15569 (Solar), NBR 8160 (Esgoto), NBR 10844 (Pluvial), NBR 7229 e NBR 13969 (Tratamento Individual)")
+                ("Normas Aplicáveis", "ABNT NBR 5626 (Água Fria), NBR 5626:2020 (Água Quente), NBR 15569 (Solar), NBR 8160 (Esgoto), NBR 10844 (Pluvial), NBR 7229 e NBR 13969 (Tratamento Individual)")
             }));
 
             int chapter = 1;
@@ -179,21 +179,21 @@ namespace BahrHidro.Core.Reporting
                     bodyElements.Add(BuildAlertCallout("Recomendações Executivas — Reservatórios e Recalque", p.NormativeAlerts));
             }
 
-            // Capítulo 3: Aquecimento de Água — Boiler, Gás e Solar (NBR 7198 / NBR 15569)
+            // Capítulo 3: Aquecimento de Água — Boiler, Gás e Solar (NBR 5626:2020 / NBR 15569)
             if (data.ThermalResult != null)
             {
                 var t = data.ThermalResult;
-                bodyElements.Add(BuildSectionHeading($"{chapter++}. SISTEMA DE AQUECIMENTO DE ÁGUA: BOILER, GÁS E SOLAR (NBR 7198 / NBR 15569)"));
+                bodyElements.Add(BuildSectionHeading($"{chapter++}. SISTEMA DE AQUECIMENTO DE ÁGUA: BOILER, GÁS E SOLAR (NBR 5626:2020 / NBR 15569)"));
                 bodyElements.Add(BuildParagraph(
                     "O dimensionamento térmico contempla a demanda diária de água quente na temperatura de armazenamento, o volume comercial do reservatório térmico (boiler), a vazão corrigida para aquecedores de passagem a gás (ΔT = 20 °C), a área de coletores solares e a dilatação térmica linear das tubulações."));
                 bodyElements.Add(BuildKeyValueTable("Dimensionamento Térmico — Boiler, Aquecedor a Gás e Solar", new List<(string, string)>
                 {
                     ("Demanda Diária de Água Quente", $"{t.DailyConsumption60CLiters.ToString("N1", pt)} L/dia  |  Energia: {t.DailyThermalEnergyKwh.ToString("N2", pt)} kWh/dia"),
-                    ("Reservatório Térmico (Boiler NBR 7198)", $"{t.RecommendedBoilerLiters} Litros  |  Apoio Elétrico: {t.ElectricBackupPowerKw:F2} kW"),
+                    ("Reservatório Térmico (Boiler NBR 5626:2020)", $"{t.RecommendedBoilerLiters} Litros  |  Apoio Elétrico: {t.ElectricBackupPowerKw:F2} kW"),
                     ("Aquecedor a Gás (Vazão Uso / ΔT 20°C)", $"Q_uso = {t.SimultaneousFlow40CLpm:F2} L/min  |  Q_20 = {t.EquivalentFlowDelta20Lpm:F2} L/min ({t.RequiredGasPowerKcalH:N0} kcal/h)"),
                     ("Equipamento a Gás e Chaminé", $"{t.RecommendedGasHeaterModel}  |  Chaminé Ø {t.FlueDuctDiameterMm} mm"),
                     ("Sistema Solar (ABNT NBR 15569)", $"Área Coletora: {t.RequiredCollectorAreaM2:F2} m² ({t.CollectorPlates2M2Count} placas de 2,0 m²)  |  Boiler Solar: {t.RecommendedSolarBoilerLiters} L"),
-                    ("Dilatação Térmica Linear (PPR)", $"{t.LinearExpansionPprMm:F1} mm (prever pontos fixos, deslizantes e liras de dilatação conforme NBR 7198)")
+                    ("Dilatação Térmica Linear (PPR)", $"{t.LinearExpansionPprMm:F1} mm (prever pontos fixos, deslizantes e liras de dilatação conforme NBR 5626:2020)")
                 }));
 
                 if (t.NormativeAlerts.Count > 0)

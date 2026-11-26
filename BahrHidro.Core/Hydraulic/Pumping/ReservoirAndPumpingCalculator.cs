@@ -12,7 +12,10 @@ namespace BahrHidro.Core.Hydraulic.Pumping
         ResidencialMultifamiliar,
         ComercialEscritorio,
         HotelPousada,
-        EscolaHospital
+        [Obsolete("Categoria ambígua (escola ≈ 50 L/aluno, hospital ≈ 250 L/leito): use EscolaExternato ou Hospital.")]
+        EscolaHospital,
+        EscolaExternato,
+        Hospital
     }
 
     public enum PumpingPipeMaterial
@@ -35,7 +38,9 @@ namespace BahrHidro.Core.Hydraulic.Pumping
         double SuctionPipeLengthMeters,
         PumpingPipeMaterial PipeMaterial,
         double PumpEfficiencyPercent,
-        double AltitudeMeters = 600.0);
+        double AltitudeMeters = 600.0,
+        double? ComprimentoEquivalentePecasSuccaoM = null,   // Σ Leq de válvula de pé c/ crivo, curvas, registros (tabela do fabricante)
+        double? ComprimentoEquivalentePecasRecalqueM = null);
 
     public sealed record ReservoirPumpingResult(
         double DailyConsumptionLiters,
@@ -105,7 +110,11 @@ namespace BahrHidro.Core.Hydraulic.Pumping
                 ReservoirBuildingTypology.ResidencialMultifamiliar => 200.0,
                 ReservoirBuildingTypology.ComercialEscritorio => 50.0,
                 ReservoirBuildingTypology.HotelPousada => 250.0,
-                ReservoirBuildingTypology.EscolaHospital => 120.0,
+#pragma warning disable CS0618
+                ReservoirBuildingTypology.EscolaHospital => 250.0,  // auditoria E2: antes 120 L para escola e hospital juntos; adotado o mais desfavorável
+#pragma warning restore CS0618
+                ReservoirBuildingTypology.EscolaExternato => 50.0,  // referência de literatura: L/aluno.dia
+                ReservoirBuildingTypology.Hospital => 250.0,        // referência de literatura: L/leito.dia
                 _ => 150.0
             };
 
@@ -165,9 +174,13 @@ namespace BahrHidro.Core.Hydraulic.Pumping
             double lenDis = Math.Max(1.0, input.DischargePipeLengthMeters);
             double lenSuc = Math.Max(0.5, input.SuctionPipeLengthMeters);
 
-            // Acréscimo de comprimento equivalente: +45% na sucção (válvula de pé, crivo, curvas, registro) e +25% no recalque
-            double eqLenSuc = lenSuc * 1.45;
-            double eqLenDis = lenDis * 1.25;
+            // Comprimento equivalente das peças. Auditoria E2: o percentual fixo (+45% / +25%) subestima muito
+            // sucções curtas — só a válvula de pé com crivo costuma equivaler a vários metros de tubo.
+            // Preferir a soma dos comprimentos equivalentes das peças, das tabelas do fabricante.
+            bool leqInformadoSuc = input.ComprimentoEquivalentePecasSuccaoM is double;
+            bool leqInformadoDis = input.ComprimentoEquivalentePecasRecalqueM is double;
+            double eqLenSuc = leqInformadoSuc ? lenSuc + Math.Max(0.0, input.ComprimentoEquivalentePecasSuccaoM!.Value) : lenSuc * 1.45;
+            double eqLenDis = leqInformadoDis ? lenDis + Math.Max(0.0, input.ComprimentoEquivalentePecasRecalqueM!.Value) : lenDis * 1.25;
 
             double jSuc = 10.643 * Math.Pow(qM3s, 1.852) * Math.Pow(cHw, -1.852) * Math.Pow(diSucM, -4.87);
             double jDis = 10.643 * Math.Pow(qM3s, 1.852) * Math.Pow(cHw, -1.852) * Math.Pow(diDisM, -4.87);
@@ -188,7 +201,10 @@ namespace BahrHidro.Core.Hydraulic.Pumping
             // 7. Potência do Conjunto Motobomba (CV)
             double eff = Math.Clamp(input.PumpEfficiencyPercent, 35.0, 85.0) / 100.0;
             double calcCv = Math.Round((1000.0 * qM3s * amt) / (75.0 * eff), 2);
-            double selectedCv = SelectCommercialMotorCv(calcCv);
+            // Folga de potência do motor por faixa (critério usual da literatura — Macintyre):
+            // até 2 CV +50%; 2–5 CV +30%; 5–10 CV +20%; 10–20 CV +15%; acima de 20 CV +10%.
+            double folgaMotor = calcCv <= 2 ? 0.50 : calcCv <= 5 ? 0.30 : calcCv <= 10 ? 0.20 : calcCv <= 20 ? 0.15 : 0.10;
+            double selectedCv = SelectCommercialMotorCv(calcCv * (1.0 + folgaMotor));
             string cvLabel = selectedCv < 1.0
                 ? (selectedCv <= 0.35 ? "1/3" : selectedCv <= 0.55 ? "1/2" : "3/4")
                 : selectedCv.ToString("0.##", new CultureInfo("pt-BR"));
@@ -197,6 +213,13 @@ namespace BahrHidro.Core.Hydraulic.Pumping
 
             // 8. Alertas Normativos (ABNT NBR 5626)
             var alerts = new List<string>();
+            if (!leqInformadoSuc)
+                alerts.Add("Perdas na sucção estimadas por +45% do comprimento: em sucções curtas isso subestima a válvula de pé com crivo e o NPSH disponível fica superestimado. Informe a soma dos comprimentos equivalentes das peças (tabela do fabricante).");
+            alerts.Add($"Motor selecionado com folga de {folgaMotor * 100:F0}% sobre a potência calculada de {calcCv:F2} CV (critério usual por faixa de potência).");
+#pragma warning disable CS0618
+            if (input.Typology == ReservoirBuildingTypology.EscolaHospital)
+                alerts.Add("Tipologia \"Escola / Hospital\" é ambígua: adotados 250 L (hospital). Para escola externato (≈ 50 L/aluno) selecione a categoria específica.");
+#pragma warning restore CS0618
             if (velDis > 2.5)
                 alerts.Add($"NBR 5626: Velocidade no recalque ({velDis:F2} m/s) acima do limite econômico de 2,5 m/s — avaliar bitola superior.");
             if (velSuc > 1.5)

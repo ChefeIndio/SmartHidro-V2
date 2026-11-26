@@ -320,7 +320,7 @@
                                         <Border Grid.Column="4" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="10" Padding="18">
                                             <StackPanel>
                                                 <DockPanel Margin="0,0,0,8">
-                                                    <TextBlock DockPanel.Dock="Right" Text="NBR 7198" FontSize="10.5" FontWeight="SemiBold" Foreground="#94A3B8" VerticalAlignment="Center" />
+                                                    <TextBlock DockPanel.Dock="Right" Text="NBR 5626:2020" FontSize="10.5" FontWeight="SemiBold" Foreground="#94A3B8" VerticalAlignment="Center" />
                                                     <StackPanel Orientation="Horizontal">
                                                         <Border Background="#FFF3E8" BorderBrush="#FDBA74" BorderThickness="1" CornerRadius="4" Padding="7,2" Margin="0,0,8,0">
                                                             <TextBlock Text="ETAPA 03" FontSize="10.5" FontWeight="Bold" Foreground="#C26619" />
@@ -580,7 +580,7 @@
                                         <TextBlock Text="Sistema a Traçar no 3D" FontWeight="SemiBold" Margin="0,0,0,4" />
                                         <ComboBox x:Name="TracadoDisciplinaComboBox" SelectedIndex="0" Margin="0,0,0,10" Padding="6" SelectionChanged="TracadoDisciplinaComboBox_SelectionChanged">
                                             <ComboBoxItem Content="Água Fria (ABNT NBR 5626 — Alimentação + Ramais)" Tag="ColdWater" />
-                                            <ComboBoxItem Content="Água Quente (ABNT NBR 7198 — Afastado 15 cm da Água Fria)" Tag="HotWater" />
+                                            <ComboBoxItem Content="Água Quente (ABNT NBR 5626:2020 — Afastado 15 cm da Água Fria)" Tag="HotWater" />
                                             <ComboBoxItem Content="Esgoto Sanitário (ABNT NBR 8160 — Caixa Sifonada + Dimensionamento UHC)" Tag="SanitarySewer" />
                                             <ComboBoxItem Content="Ventilação Sanitária (ABNT NBR 8160 — Colunas DN 50 mm)" Tag="Ventilation" />
                                             <ComboBoxItem Content="Águas Pluviais (ABNT NBR 10844 — Condutores Verticais do Telhado)" Tag="StormDrainage" />
@@ -1004,7 +1004,9 @@
                                                 <ComboBoxItem Content="Residencial Multifamiliar (200 L/d)" />
                                                 <ComboBoxItem Content="Comercial / Escritório (50 L/d)" />
                                                 <ComboBoxItem Content="Hotel / Pousada (250 L/d)" />
-                                                <ComboBoxItem Content="Escola / Hospital (120 L/d)" />
+                                                <ComboBoxItem Content="Escola / Hospital — ambíguo, adota 250 L/d" />
+                                                <ComboBoxItem Content="Escola Externato (50 L/aluno.d)" />
+                                                <ComboBoxItem Content="Hospital (250 L/leito.d)" />
                                             </ComboBox>
                                         </StackPanel>
 
@@ -1174,7 +1176,7 @@
                             </StackPanel>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Dimensionamento de Reservatório Térmico (Boiler)" FontSize="18" FontWeight="Bold" Foreground="#0F172A" />
-                                <TextBlock Text="Cálculo de acumulação de água quente (NBR 7198 / NBR 5626), classificação de pressão e especificação de componentes." FontSize="12" Foreground="#64748B" />
+                                <TextBlock Text="Cálculo de acumulação de água quente (NBR 5626:2020 / NBR 5626), classificação de pressão e especificação de componentes." FontSize="12" Foreground="#64748B" />
                             
                             
                             
@@ -1187,7 +1189,7 @@
                         <DockPanel>
                             <Button DockPanel.Dock="Left" Content="← Etapa 2: Água Fria" Style="{StaticResource SecondaryButton}" Click="BtnIrAguaFria_Click" />
                             <Button DockPanel.Dock="Right" Content="Próxima: Etapa 4 — Esgoto Sanitário →" Style="{StaticResource PrimaryButton}" Click="BtnIrEsgoto_Click" />
-                            <TextBlock Text="Etapa 3 de 5 • Água Quente &amp; Boiler (ABNT NBR 7198)" FontSize="11.5" Foreground="#64748B" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <TextBlock Text="Etapa 3 de 5 • Água Quente &amp; Boiler (ABNT NBR 5626:2020)" FontSize="11.5" Foreground="#64748B" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </DockPanel>
                     </Border>
 
@@ -1257,11 +1259,11 @@
                             <Border Grid.Column="2" Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="1" CornerRadius="6" Padding="18" VerticalAlignment="Top">
                                 <StackPanel>
                                     <TextBlock Text="SUGESTÕES COMERCIAIS &amp; PEÇAS OBRIGATÓRIAS (ÁGUA QUENTE)" FontSize="13" FontWeight="Bold" Foreground="#166534" Margin="0,0,0,10" />
-                                    <TextBlock x:Name="BoilerSugestoesText" TextWrapping="Wrap" FontSize="13" Foreground="#14532D" LineHeight="20" Text="• Marcas e Linhas de Referência: Komeco (KSS / Inox), Bosch / Heliotek (MK / HP), Soletrol ou Cumulus (tanque interno em Aço Inox 304 ou 316L).&#10;&#10;• Tubulação Recomendada: PPR PN 20 / PN 25 (termofusão) ou CPVC Aquatherm (soldável), com isolamento térmico nos trechos embutidos em Steel Frame.&#10;&#10;• Peças Obrigatórias no Projeto (NBR 7198):&#10;  1. Válvula de segurança e alívio (pressão/temperatura) na saída de água quente;&#10;  2. Tubo de respiro (suspiro) acima do nível máximo da caixa d'água fria (para baixa pressão) ou válvula eliminadora de ar (alta pressão);&#10;  3. Válvula de retenção na entrada de alimentação de água fria;&#10;  4. Registros de esfera/gaveta na entrada, saída e dreno de limpeza." />
+                                    <TextBlock x:Name="BoilerSugestoesText" TextWrapping="Wrap" FontSize="13" Foreground="#14532D" LineHeight="20" Text="• Marcas e Linhas de Referência: Komeco (KSS / Inox), Bosch / Heliotek (MK / HP), Soletrol ou Cumulus (tanque interno em Aço Inox 304 ou 316L).&#10;&#10;• Tubulação Recomendada: PPR PN 20 / PN 25 (termofusão) ou CPVC Aquatherm (soldável), com isolamento térmico nos trechos embutidos em Steel Frame.&#10;&#10;• Peças Obrigatórias no Projeto (NBR 5626:2020):&#10;  1. Válvula de segurança e alívio (pressão/temperatura) na saída de água quente;&#10;  2. Tubo de respiro (suspiro) acima do nível máximo da caixa d'água fria (para baixa pressão) ou válvula eliminadora de ar (alta pressão);&#10;  3. Válvula de retenção na entrada de alimentação de água fria;&#10;  4. Registros de esfera/gaveta na entrada, saída e dreno de limpeza." />
                                 
 <Border Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,16,0,0">
                                 <StackPanel>
-                                    <TextBlock Text="DIMENSIONAMENTO TÉRMICO: BOILER, AQUECEDOR A GÁS E SOLAR (NBR 7198 / NBR 15569)" FontSize="12" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,4" />
+                                    <TextBlock Text="DIMENSIONAMENTO TÉRMICO: BOILER, AQUECEDOR A GÁS E SOLAR (NBR 5626:2020 / NBR 15569)" FontSize="12" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,4" />
                                     <TextBlock Text="Calcula demanda térmica a 60 °C, volume do boiler, aquecedor de passagem a gás (vazão corrigida ΔT 20 °C), área de coletores solares e dilatação linear." FontSize="11.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,12" />
 
                                     <Grid Margin="0,0,0,10">
@@ -1283,7 +1285,7 @@
                                         </Grid.RowDefinitions>
 
                                         <StackPanel Grid.Row="0" Grid.Column="0">
-                                            <TextBlock Text="Tipologia (NBR 7198)" FontSize="11" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,3" />
+                                            <TextBlock Text="Tipologia (NBR 5626:2020)" FontSize="11" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,3" />
                                             <ComboBox x:Name="ThermalTypologyComboBox" SelectedIndex="0" Padding="6,4">
                                                 <ComboBoxItem Content="Residencial Unifamiliar" />
                                                 <ComboBoxItem Content="Residencial Multifamiliar" />
@@ -1350,7 +1352,7 @@
                                     </Grid>
 
                                     <WrapPanel Margin="0,4,0,10">
-                                        <Button Content="Dimensionar Boiler, Gás &amp; Solar (NBR 7198 / 15569)" Style="{StaticResource PrimaryButton}" Margin="0,0,8,4" Click="CalcularAquecimentoTermico_Click" />
+                                        <Button Content="Dimensionar Boiler, Gás &amp; Solar (NBR 5626:2020 / 15569)" Style="{StaticResource PrimaryButton}" Margin="0,0,8,4" Click="CalcularAquecimentoTermico_Click" />
                                         <Button Content="Exportar Memorial Térmico (.txt)" Style="{StaticResource SecondaryButton}" Margin="0,0,0,4" Click="ExportarMemorialTermico_Click" />
                                     </WrapPanel>
 
@@ -1586,7 +1588,7 @@
                                             </Grid>
 
                                             <WrapPanel Margin="0,0,0,10">
-                                                <Button x:Name="BtnCalcularTratamentoEsgoto" Content="Dimensionar Fossa, Filtro e Sumidouro" Style="{StaticResource PrimaryButton}" Click="CalcularTratamentoEsgoto_Click" />
+                                                <Button x:Name="BtnCalcularTratamentoEsgoto" Content="Dimensionar Fossa, Filtro e Sumidouro" Style="{StaticResource PrimaryButton}" />
                                             </WrapPanel>
 
                                             <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="14">
@@ -1696,7 +1698,7 @@
                             </Grid>
 
 <Border Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,16,0,0">
-                                <StackPanel>
+                                <StackPanel x:Name="TratamentoEsgotoPainel">
                                     <TextBlock Text="TRATAMENTO INDIVIDUAL DE ESGOTO &amp; CAIXA DE GORDURA (NBR 8160 / NBR 7229 / NBR 13969)" FontSize="12" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,4" />
                                     <TextBlock Text="Dimensiona Caixa de Gordura (CGP/CGS/CGD/CGE), Tanque Séptico (período de detenção e acúmulo de lodo K), Filtro Anaeróbio (brita 4/5) e Sumidouro conforme percolação do solo e lençol freático." FontSize="11.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,12" />
 
@@ -1720,7 +1722,7 @@
 
                                         <StackPanel Grid.Row="0" Grid.Column="0">
                                             <TextBlock Text="Tipologia Predial (modo legado NBR 7229)" FontSize="11" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,3" />
-                                            <ComboBox x:Name="SewageTypologyComboBox" SelectedIndex="1" Padding="6,4">
+                                            <ComboBox x:Name="SewageTypologyComboBox" SelectedIndex="{Binding TipologiaLegadaIndice}" Padding="6,4">
                                                 <ComboBoxItem Content="Residência Padrão Alto (160 L/d)" />
                                                 <ComboBoxItem Content="Residência Padrão Médio (130 L/d)" />
                                                 <ComboBoxItem Content="Residência Padrão Baixo (100 L/d)" />
@@ -1733,17 +1735,17 @@
 
                                         <StackPanel Grid.Row="0" Grid.Column="2">
                                             <TextBlock Text="Contribuintes (Pessoas)" FontSize="11" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,3" />
-                                            <TextBox x:Name="SewageOccupantsTextBox" Text="10" Padding="6,4" />
+                                            <TextBox x:Name="SewageOccupantsTextBox" Text="{Binding Ocupantes, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" />
                                         </StackPanel>
 
                                         <StackPanel Grid.Row="0" Grid.Column="4">
                                             <TextBlock Text="Pias de Cozinha (NBR 8160)" FontSize="11" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,3" />
-                                            <TextBox x:Name="SewageKitchenSinksTextBox" Text="2" Padding="6,4" />
+                                            <TextBox x:Name="SewageKitchenSinksTextBox" Text="{Binding PiasCozinha, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" />
                                         </StackPanel>
 
                                         <StackPanel Grid.Row="0" Grid.Column="6">
                                             <TextBlock Text="Temp. Mês Mais Frio (°C)" FontSize="11" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,3" />
-                                            <ComboBox x:Name="SewageTempBandComboBox" SelectedIndex="1" Padding="6,4">
+                                            <ComboBox x:Name="SewageTempBandComboBox" SelectedIndex="{Binding FaixaTemperaturaIndice}" Padding="6,4">
                                                 <ComboBoxItem Content="t ≤ 10 °C (Região Fria)" />
                                                 <ComboBoxItem Content="10 °C &lt; t ≤ 20 °C (Sul/Sudeste)" />
                                                 <ComboBoxItem Content="t &gt; 20 °C (Centro/Norte/NE)" />
@@ -1752,7 +1754,7 @@
 
                                         <StackPanel Grid.Row="2" Grid.Column="0">
                                             <TextBlock Text="Intervalo Limpeza Fossa" FontSize="11" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,3" />
-                                            <ComboBox x:Name="SewageCleaningYearsComboBox" SelectedIndex="0" Padding="6,4">
+                                            <ComboBox x:Name="SewageCleaningYearsComboBox" SelectedIndex="{Binding IntervaloLimpezaIndice}" Padding="6,4">
                                                 <ComboBoxItem Content="1 ano (Padrão NBR 7229)" />
                                                 <ComboBoxItem Content="2 anos" />
                                                 <ComboBoxItem Content="3 anos" />
@@ -1763,7 +1765,7 @@
 
                                         <StackPanel Grid.Row="2" Grid.Column="2">
                                             <TextBlock Text="Solo / Percolação (NBR 13969)" FontSize="11" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,3" />
-                                            <ComboBox x:Name="SewageSoilProfileComboBox" SelectedIndex="1" Padding="6,4">
+                                            <ComboBox x:Name="SewageSoilProfileComboBox" SelectedIndex="{Binding PerfilSoloIndice}" Padding="6,4">
                                                 <ComboBoxItem Content="Areia Grossa (Ci = 100 L/m².d)" />
                                                 <ComboBoxItem Content="Areia Fina / Silte (Ci = 65)" />
                                                 <ComboBoxItem Content="Silte Argiloso (Ci = 40)" />
@@ -1774,17 +1776,17 @@
 
                                         <StackPanel Grid.Row="2" Grid.Column="4">
                                             <TextBlock Text="Prof. Lençol Freático (m)" FontSize="11" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,3" />
-                                            <TextBox x:Name="SewageWaterTableTextBox" Text="4,5" Padding="6,4" />
+                                            <TextBox x:Name="SewageWaterTableTextBox" Text="{Binding ProfundidadeLencol, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" />
                                         </StackPanel>
 
                                         <StackPanel Grid.Row="2" Grid.Column="6">
                                             <TextBlock Text="Ø Sumidouro Preferencial (m)" FontSize="11" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,3" />
-                                            <TextBox x:Name="SewageSumidouroDiaTextBox" Text="1,50" Padding="6,4" />
+                                            <TextBox x:Name="SewageSumidouroDiaTextBox" Text="{Binding DiametroSumidouro, UpdateSourceTrigger=PropertyChanged}" Padding="6,4" />
                                         </StackPanel>
 
                                         <StackPanel Grid.Row="4" Grid.Column="0">
                                             <TextBlock Text="Norma de Dimensionamento" FontSize="11" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,3" />
-                                            <ComboBox x:Name="SewageNormaComboBox" SelectedIndex="0" Padding="6,4"
+                                            <ComboBox x:Name="SewageNormaComboBox" SelectedIndex="{Binding NormaIndice}" Padding="6,4"
                                                       ToolTip="A ABNT NBR 17076:2024 substituiu a NBR 7229:1993 e a NBR 13969:1997. Use o modo legado apenas se o órgão licenciador ainda o exigir.">
                                                 <ComboBoxItem Content="ABNT NBR 17076:2024 (vigente)" />
                                                 <ComboBoxItem Content="NBR 7229 / 13969 (legado)" />
@@ -1793,30 +1795,30 @@
 
                                         <StackPanel Grid.Row="4" Grid.Column="2">
                                             <TextBlock Text="Tipologia (NBR 17076 — Tabela 1)" FontSize="11" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,3" />
-                                            <ComboBox x:Name="SewageTipologia17076ComboBox" DisplayMemberPath="Tipo" Padding="6,4" />
+                                            <ComboBox x:Name="SewageTipologia17076ComboBox" DisplayMemberPath="Tipo" Padding="6,4" ItemsSource="{Binding TipologiasNbr17076}" SelectedItem="{Binding TipologiaNbr17076}" />
                                         </StackPanel>
 
                                         <StackPanel Grid.Row="4" Grid.Column="4">
                                             <TextBlock Text="Temp. mês mais frio (°C, opcional)" FontSize="11" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,3" />
-                                            <TextBox x:Name="SewageTempCelsiusTextBox" Text="" Padding="6,4"
+                                            <TextBox x:Name="SewageTempCelsiusTextBox" Text="{Binding TemperaturaCelsius, UpdateSourceTrigger=PropertyChanged}" Padding="6,4"
                                                      ToolTip="Informe para usar a faixa exata de cada tabela (lodo: ≤10/10–20/>20 °C; filtro: &lt;15/15–25/&gt;25 °C)." />
                                         </StackPanel>
 
                                         <StackPanel Grid.Row="4" Grid.Column="6">
                                             <TextBlock Text="Ensaio de percolação (min/m, opcional)" FontSize="11" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,3" />
-                                            <TextBox x:Name="SewagePercolacaoTextBox" Text="" Padding="6,4"
+                                            <TextBox x:Name="SewagePercolacaoTextBox" Text="{Binding TaxaPercolacao, UpdateSourceTrigger=PropertyChanged}" Padding="6,4"
                                                      ToolTip="Taxa de percolação média do ensaio (NBR 17076 Anexo N / NBR 13969 Anexo A). Sem ensaio, o Ci é estimado pelo tipo de solo." />
                                         </StackPanel>
                                     </Grid>
 
                                     <WrapPanel Margin="0,4,0,10">
-                                        <Button Content="Dimensionar Caixa de Gordura, Fossa, Filtro &amp; Sumidouro" Style="{StaticResource PrimaryButton}" Margin="0,0,8,4" Click="CalcularTratamentoEsgoto_Click" />
+                                        <Button Content="Dimensionar Caixa de Gordura, Fossa, Filtro &amp; Sumidouro" Style="{StaticResource PrimaryButton}" Margin="0,0,8,4" Command="{Binding CalcularCommand}" />
                                         <Button Content="Inserir Fossa, Filtro, Sumidouro &amp; Gordura no 3D" Style="{StaticResource PrimaryButton}" Margin="0,0,8,4" Click="InserirTratamentoEsgoto3D_Click" />
-                                        <Button Content="Exportar Memorial Tratamento de Esgoto (.txt)" Style="{StaticResource SecondaryButton}" Margin="0,0,0,4" Click="ExportarMemorialTratamentoEsgoto_Click" />
+                                        <Button Content="Exportar Memorial Tratamento de Esgoto (.txt)" Style="{StaticResource SecondaryButton}" Margin="0,0,0,4" Command="{Binding ExportarMemorialCommand}" />
                                     </WrapPanel>
 
                                     <Border Background="#F0FDF4" BorderBrush="#86EFAC" BorderThickness="1" CornerRadius="6" Padding="12">
-                                        <TextBlock x:Name="SewageTreatmentResultText" Text="Preencha os parâmetros acima e clique em 'Dimensionar Caixa de Gordura, Fossa, Filtro &amp; Sumidouro' para calcular volumes, diâmetros e profundidades normativas." FontFamily="Consolas" FontSize="11.5" Foreground="#1E293B" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="SewageTreatmentResultText" Text="{Binding MemorialTexto}" FontFamily="Consolas" FontSize="11.5" Foreground="#1E293B" TextWrapping="Wrap" />
                                     </Border>
                                 </StackPanel>
                             </Border>
