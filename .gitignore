@@ -1,5 +1,15 @@
-﻿.env
+# Regras gerais
+.env
 *.env
 node_modules/
 __pycache__/
 .DS_Store
+
+# Saida de build / IDE (.NET)
+bin/
+obj/
+.vs/
+
+# Chaves privadas de licenciamento (NUNCA versionar)
+*.pem
+bahrhidro_chave_mestra/
