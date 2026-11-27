@@ -19,12 +19,13 @@ namespace BahrHidro.Revit
         private const double MinSegmentFeet = 0.065; // ~2 cm
         private const double ConnectorToleranceFeet = 0.03; // ~9 mm
 
-        public static RevitTemplateRoutingOptions GetTemplateOptions(Document doc)
-        {
+        public static RevitTemplateRoutingOptions GetTemplateOptions(Document doc) { if (doc != null && !doc.IsReadOnly && !doc.IsModifiable ) try { PipeRoutingProfileService.ObterOuPrepararPipeType(doc, "AguaFria"); } catch { }
             var pipeTypes = new FilteredElementCollector(doc)
                 .OfClass(typeof(PipeType))
                 .Cast<PipeType>()
-                .OrderBy(p => p.Name)
+                .OrderBy(p => global::BahrHidro.Revit.PipeRoutingProfileService.PrioridadeExibicao(p))
+                .ThenBy(p => p.Name.Equals("Default", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+                .ThenBy(p => p.Name)
                 .Select(p => new RevitLookupItem(p.Id.Value, p.Name))
                 .ToList();
 
@@ -197,8 +198,7 @@ namespace BahrHidro.Revit
             if (activePoints.Count == 0)
                 throw new InvalidOperationException("Nenhum ponto selecionado na lista. Detecte os pontos (IFC/DWG) ou adicione pontos manualmente antes de traçar.");
 
-            var pipeTypeId = new ElementId(request.PipeTypeId);
-            var systemTypeId = new ElementId(request.PipingSystemTypeId);
+            var pipeTypeId = new ElementId(request.PipeTypeId); var systemTypeId = new ElementId(request.PipingSystemTypeId); if (doc.GetElement(pipeTypeId) is not PipeType ptChk || ptChk.Name.Equals("Default", StringComparison.OrdinalIgnoreCase) || !PipeRoutingProfileService.PipeTypeEstaPronto(ptChk)) { var stChk = doc.GetElement(systemTypeId) as PipingSystemType; string sisChk = (stChk?.SystemClassification == MEPSystemClassification.Sanitary || stChk?.SystemClassification == MEPSystemClassification.Vent) ? "Esgoto" : (stChk?.SystemClassification == MEPSystemClassification.DomesticHotWater ? "AguaQuente" : "AguaFria"); var ptAuto = PipeRoutingProfileService.ObterOuPrepararPipeType(doc, sisChk); if (ptAuto != null) { pipeTypeId = ptAuto.Id; logs.Add("[Smart Hidro] Tubo ajustado: " + ptAuto.Name); } }
 
             if (doc.GetElement(pipeTypeId) is not PipeType)
                 throw new InvalidOperationException("Selecione um Tipo de Tubo válido do template.");
@@ -337,8 +337,7 @@ namespace BahrHidro.Revit
 
                 // Antes de criar qualquer tubo: o Revit consegue criar joelho e tê para este tipo de tubo e este diâmetro?
                 // Sem isso o traçado sai com tubos soltos ou ligados em canto vivo, sem nenhuma mensagem.
-                var testeConexoes = PipeFittingAutoConnector.VerificarConexoes(doc, pipeTypeId, systemTypeId, baseLevel.Id, diameterFeet);
-                if (!testeConexoes.Ok)
+                var testeConexoes = PipeFittingAutoConnector.VerificarConexoes(doc, pipeTypeId, systemTypeId, baseLevel.Id, diameterFeet); if (!testeConexoes.Ok) { foreach (var ptAlt in PipeRoutingProfileService.ListarPipeTypesProntos(doc)) { if (ptAlt.Id == pipeTypeId) continue; var tAlt = PipeFittingAutoConnector.VerificarConexoes(doc, ptAlt.Id, systemTypeId, baseLevel.Id, diameterFeet); if (tAlt.Ok) { pipeTypeId = ptAlt.Id; testeConexoes = tAlt; break; } } } if (!testeConexoes.Ok)
                     throw new InvalidOperationException(
                         $"O Revit não conseguiu criar joelho/tê para o tipo de tubo '{doc.GetElement(pipeTypeId)?.Name}' (Ø {request.InitialDiameterMm:F0} mm): {testeConexoes.Detalhe}\n\n" +
                         "Sem essas peças o traçado ficaria com tubos soltos ou em canto vivo, por isso nada foi criado.\n" +
@@ -388,8 +387,31 @@ namespace BahrHidro.Revit
                         finais.Add((idxAlvo, alongPrumada, pr.AlongOriginalM));
                     }
 
-                    finais = finais.OrderBy(f => f.Along).ToList();
-                    double[] espacadas = PlanejadorRamaisAguaFria.ResolverEspacamento(finais.Select(f => f.Along).ToList(), 0.12);
+                    bool EhChuveiro(string cat) => cat.Contains("Chuveiro", StringComparison.OrdinalIgnoreCase) || cat.Contains("Ducha", StringComparison.OrdinalIgnoreCase);
+                    var paresEspelhados = new Dictionary<int, int>();
+                    var semRetornoEspelhado = new HashSet<int>();
+                    var finaisFiltrados = new List<(int Idx, double Along, double AlongOriginal)>();
+                    var consumidos = new HashSet<int>();
+                    for (int gi = 0; gi < finais.Count; gi++) {
+                        if (consumidos.Contains(gi)) continue;
+                        var fa = finais[gi]; var itA = resolvedTargets[fa.Idx];
+                        double zA = itA.Pt.BaseZ + itA.Pt.PointHeightMeters;
+                        int matchJ = -1;
+                        for (int gj = gi + 1; gj < finais.Count; gj++) {
+                            if (consumidos.Contains(gj)) continue;
+                            var fb = finais[gj]; var itB = resolvedTargets[fb.Idx];
+                            double zB = itB.Pt.BaseZ + itB.Pt.PointHeightMeters;
+                            if (Math.Abs(fa.AlongOriginal - fb.AlongOriginal) <= 0.18 && Math.Abs(zA - zB) <= 0.12 && itA.OutDir.DotProduct(itB.OutDir) < -0.5) { matchJ = gj; break; }
+                        }
+                        finaisFiltrados.Add(fa);
+                        if (matchJ >= 0) {
+                            var fb = finais[matchJ]; var itB = resolvedTargets[fb.Idx]; consumidos.Add(matchJ);
+                            if (!EhChuveiro(itA.Pt.FixtureCategory) && !EhChuveiro(itB.Pt.FixtureCategory)) paresEspelhados[fa.Idx] = fb.Idx;
+                            else { semRetornoEspelhado.Add(fa.Idx); semRetornoEspelhado.Add(fb.Idx); finaisFiltrados.Add(fb); }
+                        }
+                    }
+                    finais = finaisFiltrados.OrderBy(f => f.Along).ToList();
+                    double[] espacadas = PlanejadorRamaisAguaFria.ResolverEspacamento(finais.Select(f => f.Along).ToList(), semRetornoEspelhado.Count > 0 ? 0.16 : 0.12);
                     for (int ix = 0; ix < finais.Count; ix++)
                         finais[ix] = (finais[ix].Idx, espacadas[ix], finais[ix].AlongOriginal);
 
@@ -433,9 +455,18 @@ namespace BahrHidro.Revit
                         // parte do ponto do aparelho, que é onde está o conector.
                         XYZ desvioParaLinha = pNaLinhaDaParede - pWallFixture;
                         bool linhaParaODentro = desvioParaLinha.GetLength() > MinSegmentFeet && desvioParaLinha.DotProduct(item.OutDir) > 0;
-                        var pontosPrumada = linhaParaODentro
-                            ? new List<XYZ> { pWallFixture, pNaLinhaDaParede, pDropBottom, pDropTop, pJog }
-                            : new List<XYZ> { pStub, pWallFixture, pNaLinhaDaParede, pDropBottom, pDropTop, pJog };
+                        List<XYZ> pontosPrumada;
+                        if (paresEspelhados.ContainsKey(idxP))
+                            pontosPrumada = new List<XYZ> { pDropBottom, pDropTop, pJog };
+                        else if (semRetornoEspelhado.Contains(idxP)) {
+                            XYZ dirS = new XYZ(item.OutDir.X, item.OutDir.Y, 0.0);
+                            dirS = dirS.GetLength() > 1e-6 ? dirS.Normalize() : XYZ.BasisX;
+                            double lenS = Math.Max(Math.Abs((pWallFixture - pNaLinhaDaParede).DotProduct(dirS)) + UnitUtils.ConvertToInternalUnits(0.08, UnitTypeId.Meters), UnitUtils.ConvertToInternalUnits(0.14, UnitTypeId.Meters));
+                            pontosPrumada = new List<XYZ> { pDropBottom + dirS * lenS, pDropBottom, pDropTop, pJog };
+                        } else
+                            pontosPrumada = linhaParaODentro
+                                ? new List<XYZ> { pWallFixture, pNaLinhaDaParede, pDropBottom, pDropTop, pJog }
+                                : new List<XYZ> { pStub, pWallFixture, pNaLinhaDaParede, pDropBottom, pDropTop, pJog };
                         XYZ? pFimTronco = null;
                         if (cadeiaUnica)
                         {
@@ -452,6 +483,24 @@ namespace BahrHidro.Revit
                         {
                             logs.Add($"[Aviso] '{pt.Name}': trecho curto demais, nenhuma prumada criada.");
                             continue;
+                        }
+                        if (paresEspelhados.TryGetValue(idxP, out int idxPar)) {
+                            var itemPar = resolvedTargets[idxPar];
+                            XYZ dirA = new XYZ(item.OutDir.X, item.OutDir.Y, 0.0);
+                            dirA = dirA.GetLength() > 1e-6 ? dirA.Normalize() : XYZ.BasisX;
+                            double extFt = UnitUtils.ConvertToInternalUnits(0.08, UnitTypeId.Meters), minFt = UnitUtils.ConvertToInternalUnits(0.14, UnitTypeId.Meters);
+                            XYZ pStubA = pDropBottom + dirA * Math.Max(Math.Abs((pWallFixture - pDropBottom).DotProduct(dirA)) + extFt, minFt);
+                            XYZ pStubB = pDropBottom - dirA * Math.Max(Math.Abs((new XYZ(itemPar.WallXFeet, itemPar.WallYFeet, zPointFeet) - pDropBottom).DotProduct(-dirA)) + extFt, minFt);
+                            Pipe sA = Pipe.Create(doc, systemTypeId, pipeTypeId, baseLevel.Id, pDropBottom, pStubA);
+                            Pipe sB = Pipe.Create(doc, systemTypeId, pipeTypeId, baseLevel.Id, pDropBottom, pStubB);
+                            SetPipeDiameter(sA, diameterFeet); SetPipeDiameter(sB, diameterFeet);
+                            SetPipeComment(sA, $"BahrHidro|{pt.Name}|{pt.Weight.ToString("F2", CultureInfo.InvariantCulture)}|H={pt.PointHeightMeters.ToString("F2", CultureInfo.InvariantCulture)}m|Disc={request.DisciplineMode}");
+                            SetPipeComment(sB, $"BahrHidro|{itemPar.Pt.Name}|{itemPar.Pt.Weight.ToString("F2", CultureInfo.InvariantCulture)}|H={itemPar.Pt.PointHeightMeters.ToString("F2", CultureInfo.InvariantCulture)}m|Disc={request.DisciplineMode}");
+                            todosTubos.Add(sA); todosTubos.Add(sB);
+                            pipesCreated += 2; totalLengthFeet += GetPipeLengthFeet(sA) + GetPipeLengthFeet(sB);
+                            Connector? cA = GetClosestConnector(sA, pDropBottom), cB = GetClosestConnector(sB, pDropBottom), cD = GetClosestConnector(branchPipes[0], pDropBottom);
+                            if (cA != null && cB != null && cD != null) { try { doc.Create.NewTeeFitting(cA, cB, cD); fittingsCreated++; } catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); } }
+                            logs.Add($"[Parede Geminada] '{pt.Name}' + '{itemPar.Pt.Name}': prumada unica com Te bilateral.");
                         }
 
                         for (int bpIdx = 1; bpIdx < branchPipes.Count; bpIdx++)
@@ -649,8 +698,7 @@ namespace BahrHidro.Revit
             if (activePoints.Count == 0)
                 throw new InvalidOperationException("Nenhum ponto selecionado na lista. Detecte os pontos (IFC/DWG) antes de traçar o esgoto.");
 
-            var pipeTypeId = new ElementId(request.PipeTypeId);
-            var systemTypeId = new ElementId(request.PipingSystemTypeId);
+            var pipeTypeId = new ElementId(request.PipeTypeId); var systemTypeId = new ElementId(request.PipingSystemTypeId); if (doc.GetElement(pipeTypeId) is not PipeType ptChk || ptChk.Name.Equals("Default", StringComparison.OrdinalIgnoreCase) || !PipeRoutingProfileService.PipeTypeEstaPronto(ptChk)) { var stChk = doc.GetElement(systemTypeId) as PipingSystemType; string sisChk = (stChk?.SystemClassification == MEPSystemClassification.Sanitary || stChk?.SystemClassification == MEPSystemClassification.Vent) ? "Esgoto" : (stChk?.SystemClassification == MEPSystemClassification.DomesticHotWater ? "AguaQuente" : "AguaFria"); var ptAuto = PipeRoutingProfileService.ObterOuPrepararPipeType(doc, sisChk); if (ptAuto != null) { pipeTypeId = ptAuto.Id; logs.Add("[Smart Hidro] Tubo ajustado: " + ptAuto.Name); } }
 
             if (doc.GetElement(pipeTypeId) is not PipeType)
                 throw new InvalidOperationException("Selecione um Tipo de Tubo de Esgoto válido do template.");
@@ -1136,8 +1184,7 @@ namespace BahrHidro.Revit
             if (activePoints.Count == 0)
                 throw new InvalidOperationException("Nenhum ponto selecionado. Detecte os aparelhos (IFC/DWG) antes de gerar a ventilação.");
 
-            var pipeTypeId = new ElementId(request.PipeTypeId);
-            var systemTypeId = new ElementId(request.PipingSystemTypeId);
+            var pipeTypeId = new ElementId(request.PipeTypeId); var systemTypeId = new ElementId(request.PipingSystemTypeId); if (doc.GetElement(pipeTypeId) is not PipeType ptChk || ptChk.Name.Equals("Default", StringComparison.OrdinalIgnoreCase) || !PipeRoutingProfileService.PipeTypeEstaPronto(ptChk)) { var stChk = doc.GetElement(systemTypeId) as PipingSystemType; string sisChk = (stChk?.SystemClassification == MEPSystemClassification.Sanitary || stChk?.SystemClassification == MEPSystemClassification.Vent) ? "Esgoto" : (stChk?.SystemClassification == MEPSystemClassification.DomesticHotWater ? "AguaQuente" : "AguaFria"); var ptAuto = PipeRoutingProfileService.ObterOuPrepararPipeType(doc, sisChk); if (ptAuto != null) { pipeTypeId = ptAuto.Id; logs.Add("[Smart Hidro] Tubo ajustado: " + ptAuto.Name); } }
 
             if (doc.GetElement(pipeTypeId) is not PipeType)
                 throw new InvalidOperationException("Selecione um Tipo de Tubo válido do template.");
@@ -1230,8 +1277,7 @@ namespace BahrHidro.Revit
         private static RevitAutoRoutingResult ExecuteStormDrainageRouting(Document doc, RevitAutoRoutingRequest request)
         {
             var logs = new List<string>();
-            var pipeTypeId = new ElementId(request.PipeTypeId);
-            var systemTypeId = new ElementId(request.PipingSystemTypeId);
+            var pipeTypeId = new ElementId(request.PipeTypeId); var systemTypeId = new ElementId(request.PipingSystemTypeId); if (doc.GetElement(pipeTypeId) is not PipeType ptChk || ptChk.Name.Equals("Default", StringComparison.OrdinalIgnoreCase) || !PipeRoutingProfileService.PipeTypeEstaPronto(ptChk)) { var stChk = doc.GetElement(systemTypeId) as PipingSystemType; string sisChk = (stChk?.SystemClassification == MEPSystemClassification.Sanitary || stChk?.SystemClassification == MEPSystemClassification.Vent) ? "Esgoto" : (stChk?.SystemClassification == MEPSystemClassification.DomesticHotWater ? "AguaQuente" : "AguaFria"); var ptAuto = PipeRoutingProfileService.ObterOuPrepararPipeType(doc, sisChk); if (ptAuto != null) { pipeTypeId = ptAuto.Id; logs.Add("[Smart Hidro] Tubo ajustado: " + ptAuto.Name); } }
 
             if (doc.GetElement(pipeTypeId) is not PipeType)
                 throw new InvalidOperationException("Selecione um Tipo de Tubo válido do template.");

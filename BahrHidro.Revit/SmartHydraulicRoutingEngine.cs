@@ -922,11 +922,11 @@ namespace BahrHidro.Revit
         }
 
         private static ElementId ResolvePipeTypeId(Document doc, ElementId? preferred, bool isHotWater) {
-            if (preferred != null && preferred != ElementId.InvalidElementId && doc.GetElement(preferred) is PipeType) return preferred;
+            if (preferred != null && preferred != ElementId.InvalidElementId && doc.GetElement(preferred) is PipeType prefPt && global::BahrHidro.Revit.PipeRoutingProfileService.PipeTypeEstaPronto(prefPt)) return preferred;
+            var pronto = global::BahrHidro.Revit.PipeRoutingProfileService.ObterOuPrepararPipeType(doc, isHotWater ? "AguaQuente" : "AguaFria");
+            if (pronto != null) return pronto.Id;
             var types = new FilteredElementCollector(doc).OfClass(typeof(PipeType)).Cast<PipeType>().ToList();
-            if (isHotWater) { var hw = types.FirstOrDefault(t => NormalizeText(t.Name).Contains("cpvc") || NormalizeText(t.Name).Contains("ppr") || NormalizeText(t.Name).Contains("quente")); if (hw != null) return hw.Id; }
-            var pvc = types.FirstOrDefault(t => NormalizeText(t.Name).Contains("pvc") || NormalizeText(t.Name).Contains("soldavel") || NormalizeText(t.Name).Contains("agua fria"));
-            return (pvc ?? types.FirstOrDefault())?.Id ?? ElementId.InvalidElementId;
+            return types.FirstOrDefault()?.Id ?? ElementId.InvalidElementId;
         }
 
         private static ElementId ResolveNearestLevelId(Document doc, double targetZ) {

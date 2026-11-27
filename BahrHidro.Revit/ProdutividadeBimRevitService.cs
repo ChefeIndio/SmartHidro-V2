@@ -432,10 +432,7 @@ namespace BahrHidro.Revit
             // ------------------------------------------------------------------
             if (opcoes.GerarRamaisPorAmbiente)
             {
-                var pipeType = new FilteredElementCollector(doc)
-                    .OfClass(typeof(PipeType))
-                    .Cast<PipeType>()
-                    .FirstOrDefault();
+                var pipeType = global::BahrHidro.Revit.PipeRoutingProfileService.ObterOuPrepararPipeType(doc, "AguaFria");
 
                 var coldSysType = new FilteredElementCollector(doc)
                     .OfClass(typeof(PipingSystemType))

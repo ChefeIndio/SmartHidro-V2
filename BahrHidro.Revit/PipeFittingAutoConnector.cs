@@ -145,7 +145,34 @@ namespace BahrHidro.Revit
                 doc.Regenerate();
             }
 
-            rpm.AddRule(groupType, new RoutingPreferenceRule(symbol.Id, $"Regra Automática Smart Hidro ({groupType})"), 0);
+            if (!global::BahrHidro.Revit.PipeRoutingProfileService.EhCompativelComGrupo(symbol, groupType))
+            {
+                var compativel = symbols
+                    .Where(s => global::BahrHidro.Revit.PipeRoutingProfileService.EhCompativelComGrupo(s, groupType))
+                    .OrderBy(s => s.FamilyName.IndexOf("Aninhad", StringComparison.OrdinalIgnoreCase) >= 0 ? 1 : 0)
+                    .FirstOrDefault();
+                if (compativel == null) return false;
+                symbol = compativel;
+                if (!symbol.IsActive)
+                {
+                    symbol.Activate();
+                    doc.Regenerate();
+                }
+            }
+            if (groupType == RoutingPreferenceRuleGroupType.Junctions)
+            {
+                try { rpm.PreferredJunctionType = PreferredJunctionType.Tee; } catch { }
+            }
+            try
+            {
+                var novaRegra = new RoutingPreferenceRule(symbol.Id, $"Regra Automática Smart Hidro ({groupType})");
+                novaRegra.AddCriterion(PrimarySizeCriterion.All());
+                rpm.AddRule(groupType, novaRegra, 0);
+            }
+            catch
+            {
+                return false;
+            }
             RelatorioOperacao.RegistrarAviso($"Preferência de traçado criada no tipo de tubo: {groupType} → {symbol.FamilyName} ({symbol.Name}). Confira se é a conexão desejada.");
             return true;
         }

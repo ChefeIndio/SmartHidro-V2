@@ -89,6 +89,7 @@ namespace BahrHidro.Revit
                 }
 
                 // 2. Vistas Isométricas 3D (Linha Oculta ABNT - evita loop de shader 63% na prancha)
+                Floor3DAndRiserContinuityService.CreatePerFloor3DViews(doc);
                 if (createIsometrics)
                 {
                     ViewFamilyType? vft3d = new FilteredElementCollector(doc)

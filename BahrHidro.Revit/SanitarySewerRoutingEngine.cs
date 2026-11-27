@@ -540,8 +540,12 @@ namespace BahrHidro.Revit
 
         private static ElementId ResolveSewerPipeTypeId(Document doc, ElementId? preferred)
         {
-            if (preferred != null && preferred != ElementId.InvalidElementId && doc.GetElement(preferred) is PipeType)
+            if (preferred != null && preferred != ElementId.InvalidElementId && doc.GetElement(preferred) is PipeType prefPt && global::BahrHidro.Revit.PipeRoutingProfileService.PipeTypeEstaPronto(prefPt))
                 return preferred;
+
+            var prontoEsgoto = global::BahrHidro.Revit.PipeRoutingProfileService.ObterOuPrepararPipeType(doc, "Esgoto");
+            if (prontoEsgoto != null && global::BahrHidro.Revit.PipeRoutingProfileService.PipeTypeEstaPronto(prontoEsgoto))
+                return prontoEsgoto.Id;
 
             var types = new FilteredElementCollector(doc)
                 .OfClass(typeof(PipeType))

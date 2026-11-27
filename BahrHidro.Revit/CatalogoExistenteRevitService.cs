@@ -76,7 +76,7 @@ namespace BahrHidro.Revit
             if (uidoc == null) return "Nenhum projeto aberto no Revit.";
 
             Document doc = uidoc.Document;
-            var pipeBase = new FilteredElementCollector(doc).OfClass(typeof(PipeType)).Cast<PipeType>().FirstOrDefault();
+            var pipeBase = global::BahrHidro.Revit.PipeRoutingProfileService.ObterOuPrepararPipeType(doc, "AguaFria");
             if (pipeBase == null)
                 return "Nenhum tipo de tubo base encontrado no template atual.";
 

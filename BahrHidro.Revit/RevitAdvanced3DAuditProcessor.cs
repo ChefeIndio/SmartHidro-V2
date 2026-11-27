@@ -350,10 +350,7 @@ namespace BahrHidro.Revit
                 .OrderBy(l => l.Elevation)
                 .FirstOrDefault() ?? throw new InvalidOperationException("Nenhum nível encontrado no projeto.");
 
-            PipeType? pipeType = new FilteredElementCollector(doc)
-                .OfClass(typeof(PipeType))
-                .Cast<PipeType>()
-                .FirstOrDefault() ?? throw new InvalidOperationException("Nenhum tipo de tubulação (PipeType) carregado no template.");
+            PipeType? pipeType = global::BahrHidro.Revit.PipeRoutingProfileService.ObterOuPrepararPipeType(doc, "AguaFria") ?? throw new InvalidOperationException("Nenhum tipo de tubulação (PipeType) carregado no template.");
 
             var sysTypes = new FilteredElementCollector(doc)
                 .OfClass(typeof(PipingSystemType))

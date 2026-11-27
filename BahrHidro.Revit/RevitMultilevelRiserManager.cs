@@ -157,8 +157,11 @@ namespace BahrHidro.Revit
                                 return acc;
                             });
 
-                        var columnNodesZ = new List<double> { bottomZFeet };
-                        columnNodesZ.AddRange(floorJunctionZs);
+                        var levelNodesZ = levels.Select(l => l.Elevation).Where(z => z > bottomZFeet + MinSegmentFeet && z < topZFeet - MinSegmentFeet);
+var allNodesZ = floorJunctionZs.Concat(levelNodesZ).OrderBy(z => z).Aggregate(new List<double>(), (acc, z) => { if (acc.Count == 0 || Math.Abs(acc[^1] - z) > UnitUtils.ConvertToInternalUnits(0.25, UnitTypeId.Meters)) acc.Add(z); return acc; });
+var columnNodesZ = new List<double> { bottomZFeet };
+columnNodesZ.AddRange(allNodesZ);
+                        
                         columnNodesZ.Add(topZFeet);
 
                         var verticalSegments = new List<Pipe>();
@@ -169,7 +172,8 @@ namespace BahrHidro.Revit
                             if (pA.DistanceTo(pB) < MinSegmentFeet) continue;
 
                             PipeFittingAutoConnector.EnsureElbowRoutingPreference(doc, pipeTypeId);
-                            Pipe vPipe = Pipe.Create(doc, sysTypeId, pipeTypeId, lowestLevel.Id, pA, pB);
+                            ElementId segLvlId = Floor3DAndRiserContinuityService.ResolveLevelIdForZ(doc, (pA.Z + pB.Z) * 0.5, lowestLevel.Id);
+                            Pipe vPipe = Pipe.Create(doc, sysTypeId, pipeTypeId, segLvlId, pA, pB);
                             SetPipeDiameter(vPipe, riserDiaFeet);
                             SetPipeComment(vPipe, $"BahrHidroRiser|{riserCode}|Disc={disc}");
                             verticalSegments.Add(vPipe);
@@ -196,7 +200,8 @@ namespace BahrHidro.Revit
                                 if (floorAttachPt.DistanceTo(jPt) < MinSegmentFeet) continue;
 
                                 PipeFittingAutoConnector.EnsureElbowRoutingPreference(doc, pipeTypeId);
-                                Pipe tiePipe = Pipe.Create(doc, sysTypeId, pipeTypeId, lowestLevel.Id, floorAttachPt, jPt);
+                                ElementId tieLvlId = Floor3DAndRiserContinuityService.ResolveLevelIdForZ(doc, jZ, lowestLevel.Id);
+                                Pipe tiePipe = Pipe.Create(doc, sysTypeId, pipeTypeId, tieLvlId, floorAttachPt, jPt);
                                 SetPipeDiameter(tiePipe, riserDiaFeet);
                                 SetPipeComment(tiePipe, $"BahrHidroRiser|{riserCode}-Ramal|Disc={disc}");
                                 pipesCreated++;

@@ -89,7 +89,7 @@ namespace BahrHidro.Revit
             if (elementos.Count == 0)
                 return "Nenhum aparelho selecionado para gerar a rede de esgoto.";
 
-            var pipeType = new FilteredElementCollector(doc).OfClass(typeof(PipeType)).Cast<PipeType>().FirstOrDefault();
+            var pipeType = global::BahrHidro.Revit.PipeRoutingProfileService.ObterOuPrepararPipeType(doc, "Esgoto");
             if (pipeType == null)
                 return "Nenhum Tipo de Tubo (PipeType) carregado no template.";
 

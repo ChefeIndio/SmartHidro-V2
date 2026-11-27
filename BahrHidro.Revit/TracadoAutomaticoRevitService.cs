@@ -162,10 +162,7 @@ namespace BahrHidro.Revit
                 .Cast<PipeType>()
                 .ToList();
 
-            var pipeType = pipeTypes.FirstOrDefault(pt =>
-                pt.RoutingPreferenceManager.GetNumberOfRules(RoutingPreferenceRuleGroupType.Elbows) > 0 &&
-                pt.RoutingPreferenceManager.GetNumberOfRules(RoutingPreferenceRuleGroupType.Junctions) > 0)
-                ?? pipeTypes.FirstOrDefault();
+            var pipeType = global::BahrHidro.Revit.PipeRoutingProfileService.ObterOuPrepararPipeType(doc, "AguaFria") ?? pipeTypes.FirstOrDefault();
 
             if (pipeType == null)
                 return "Nenhum Tipo de Tubo (PipeType) encontrado no template. Carregue uma família de tubo PVC antes de gerar o traçado.";
