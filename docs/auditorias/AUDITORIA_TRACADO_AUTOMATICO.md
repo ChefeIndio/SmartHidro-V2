@@ -50,3 +50,25 @@ conferido no checklist abaixo.
 - Os ramais correm na cota única do tronco; não há desvio de vigas/dutos na horizontal (só na prumada,
   como antes).
 - Duas paredes distintas a menos de 12 cm uma da outra viram uma só linha.
+
+## Correções após o primeiro teste no Revit (2026-11-27)
+Relato: lista de materiais em branco; ramificação e direção de tubo desnecessárias; joelhos e curvas não criados
+(a rede extraída acusava 6 sub-redes soltas).
+
+- **Material em branco**: o combo só era preenchido dentro de "Calcular Rede". Agora é preenchido ao abrir o programa e
+  ao abrir a lista (e, se o catálogo estiver vazio, carrega o catálogo padrão NBR 5648).
+- **Joelhos/tês não criados — causa encontrada no código**: `ConnectPipesWithElbows` tentava `NewElbowFitting` e, se o Revit
+  recusasse, capturava a exceção SEM registrar e ligava os tubos com `ConnectTo` (canto vivo, sem peça). Agora:
+  - **teste prévio** (`VerificarConexoes`): antes de criar qualquer tubo, cria e desfaz, longe do modelo, um joelho e um tê com o
+    tipo de tubo e o diâmetro da operação. Se o Revit recusar, a operação **para** e mostra o motivo (nada é criado);
+  - **passada final** sobre todos os tubos gerados: tenta reconectar e lista no relatório, com os ids, cada canto sem joelho
+    e cada ponta encostada sem conexão;
+  - as exceções de joelho/redução/tê passam a ser registradas no relatório e no log.
+- **Origem de água errada**: a busca aceitava qualquer equipamento ou aparelho com "caixa" no nome (sifonada, gordura,
+  inspeção) e o primeiro conector livre, de qualquer sistema. Agora ignora esgoto, exige conector de água fria e registra no
+  log qual origem usou e a que distância dos aparelhos (aviso acima de 8 m).
+- **Coletor de falhas (C13)**: erros cuja resolução oferecia EXCLUIR elementos eram resolvidos automaticamente, o que apagaria
+  conexões em silêncio. Agora a operação é revertida e o motivo é informado.
+
+Diagnóstico se ainda houver problema: o relatório da operação e o arquivo
+`%APPDATA%\BahrHidro\Logs\smarthidro-AAAAMMDD.log` trazem a mensagem exata do Revit para cada conexão que falhou.

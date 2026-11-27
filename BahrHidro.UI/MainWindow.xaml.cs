@@ -166,6 +166,10 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
                 InicioCatalogoStatusText.Text = produtos.Count > 0
                     ? $"{produtos.Count} bitola(s) comercial(is) pronta(s) no catálogo para dimensionamento automático."
                     : "Nenhuma bitola cadastrada. Clique abaixo para carregar o catálogo padrão ABNT NBR 5648.";
+
+                // a lista de materiais do dimensionamento já nasce preenchida (antes ficava em branco até calcular)
+                if (produtos.Count > 0)
+                    PreencherListaMateriais(produtos.Select(p => p.Material).Distinct().OrderBy(m => m.ToString()).ToList());
             }
             catch { }
         }
@@ -645,33 +649,56 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
             if (RedeMaterialComboBox == null)
                 return materiais.Contains(PipeMaterial.PvcSoldavel) ? PipeMaterial.PvcSoldavel : materiais[0];
 
-            var atual = (RedeMaterialComboBox.SelectedItem as ComboBoxItem)?.Tag as PipeMaterial?;
+            PreencherListaMateriais(materiais);
+            var escolhido = (RedeMaterialComboBox.SelectedItem as ComboBoxItem)?.Tag as PipeMaterial?;
+            return escolhido.HasValue && materiais.Contains(escolhido.Value) ? escolhido.Value : materiais[0];
+        }
+
+        /// <summary>
+        /// Preenche a lista de materiais do dimensionamento. Antes só era preenchida DENTRO de "Calcular Rede",
+        /// então a lista aparecia em branco até o primeiro cálculo.
+        /// </summary>
+        private void PreencherListaMateriais(IReadOnlyList<PipeMaterial> materiais)
+        {
+            if (RedeMaterialComboBox == null || materiais.Count == 0) return;
+
             bool mudouLista = RedeMaterialComboBox.Items.Count != materiais.Count ||
                               RedeMaterialComboBox.Items.Cast<ComboBoxItem>().Select(i => (PipeMaterial)i.Tag).Except(materiais).Any();
+            if (!mudouLista && RedeMaterialComboBox.SelectedItem != null) return;
+
+            var atual = (RedeMaterialComboBox.SelectedItem as ComboBoxItem)?.Tag as PipeMaterial?;
             if (mudouLista)
             {
                 RedeMaterialComboBox.Items.Clear();
                 foreach (var m in materiais)
-                {
-                    RedeMaterialComboBox.Items.Add(new ComboBoxItem
-                    {
-                        Content = m switch
-                        {
-                            PipeMaterial.PvcSoldavel => "PVC Soldável",
-                            PipeMaterial.PvcRoscavel => "PVC Roscável",
-                            PipeMaterial.Ppr => "PPR",
-                            _ => m.ToString()
-                        },
-                        Tag = m
-                    });
-                }
+                    RedeMaterialComboBox.Items.Add(new ComboBoxItem { Content = PipeMaterialNomes.Descricao(m), Tag = m });
             }
 
-            PipeMaterial escolhido = atual.HasValue && materiais.Contains(atual.Value)
+            PipeMaterial padrao = atual.HasValue && materiais.Contains(atual.Value)
                 ? atual.Value
                 : (materiais.Contains(PipeMaterial.PvcSoldavel) ? PipeMaterial.PvcSoldavel : materiais[0]);
-            RedeMaterialComboBox.SelectedItem = RedeMaterialComboBox.Items.Cast<ComboBoxItem>().First(i => (PipeMaterial)i.Tag == escolhido);
-            return escolhido;
+            RedeMaterialComboBox.SelectedItem = RedeMaterialComboBox.Items.Cast<ComboBoxItem>().First(i => (PipeMaterial)i.Tag == padrao);
+        }
+
+        private async void RedeMaterialComboBox_DropDownOpened(object? sender, EventArgs e)
+        {
+            try
+            {
+                if (RedeMaterialComboBox.Items.Count > 0) return;
+
+                var produtos = await _catalogService.GetAllAsync();
+                if (produtos.Count <= 1)
+                {
+                    await GarantirCatalogoPadraoNbrAsync();
+                    produtos = await _catalogService.GetAllAsync();
+                    await AtualizarStatusCatalogoInicioAsync();
+                }
+                PreencherListaMateriais(produtos.Select(p => p.Material).Distinct().OrderBy(m => m.ToString()).ToList());
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Não foi possível carregar os materiais do catálogo:\n{ex.Message}", "Smart Hidro", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
 
         private void AtualizarParecerPressoes(ProjetoRedeResultado projeto, PipeMaterial material, double pressaoMinima)

@@ -183,8 +183,9 @@ namespace BahrHidro.Revit
                                         doc.Create.NewElbowFitting(cA, cB);
                                         connectedCount++;
                                     }
-                                    catch
+                                    catch (System.Exception exJoelho)
                                     {
+                                        RelatorioOperacao.Registrar(exJoelho, "Joelho não criado: tubos ligados direto, sem peça", pipes[i].Id);
                                         try { cA.ConnectTo(cB); connectedCount++; } catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
                                     }
                                 }
@@ -195,8 +196,9 @@ namespace BahrHidro.Revit
                                         doc.Create.NewTransitionFitting(cA, cB);
                                         connectedCount++;
                                     }
-                                    catch
+                                    catch (System.Exception exRed)
                                     {
+                                        RelatorioOperacao.Registrar(exRed, "Redução não criada: tubos ligados direto, sem peça", pipes[i].Id);
                                         try { cA.ConnectTo(cB); connectedCount++; } catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
                                     }
                                 }
@@ -248,8 +250,9 @@ namespace BahrHidro.Revit
                                             doc.Create.NewTeeFitting(cHost1, cHost2, cBranch);
                                             connectedCount++;
                                         }
-                                        catch
+                                        catch (System.Exception exTe)
                                         {
+                                            RelatorioOperacao.Registrar(exTe, "Tê não criado: tubos ligados direto, sem peça", branch.Id);
                                             try { cHost1.ConnectTo(cHost2); cHost1.ConnectTo(cBranch); connectedCount++; } catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
                                         }
                                         break;
@@ -263,6 +266,123 @@ namespace BahrHidro.Revit
             }
 
             return connectedCount;
+        }
+
+        public sealed record ProblemaConexao(ElementId Id, string Motivo);
+
+        /// <summary>
+        /// Testa, antes de criar o traçado, se o Revit consegue criar joelho e tê para ESTE tipo de tubo e ESTE diâmetro.
+        /// O teste roda numa subtransação desfeita ao final, longe do modelo; nada fica gravado.
+        /// Sem isso, a falta de peças só aparecia como tubos soltos ou em canto vivo, sem mensagem alguma.
+        /// </summary>
+        public static (bool Ok, string Detalhe) VerificarConexoes(Document doc, ElementId pipeTypeId, ElementId systemTypeId, ElementId levelId, double diameterFeet)
+        {
+            var erros = new List<string>();
+            EnsureElbowRoutingPreference(doc, pipeTypeId);
+
+            var sub = new SubTransaction(doc);
+            sub.Start();
+            try
+            {
+                Pipe Criar(XYZ a, XYZ b)
+                {
+                    Pipe novo = Pipe.Create(doc, systemTypeId, pipeTypeId, levelId, a, b);
+                    Parameter? dn = novo.get_Parameter(BuiltInParameter.RBS_PIPE_DIAMETER_PARAM);
+                    if (dn != null && !dn.IsReadOnly && diameterFeet > 0) dn.Set(diameterFeet);
+                    return novo;
+                }
+
+                const double tol = 0.05;
+                var origem = new XYZ(5000.0, 5000.0, 0.0);           // longe de qualquer elemento do projeto
+
+                // joelho: dois tubos em ângulo reto
+                XYZ juncaoJoelho = origem + new XYZ(2, 0, 0);
+                Pipe j1 = Criar(origem, juncaoJoelho);
+                Pipe j2 = Criar(juncaoJoelho, origem + new XYZ(2, 2, 0));
+                doc.Regenerate();
+                Connector? cj1 = GetClosestOpenEnd(j1, juncaoJoelho, tol);
+                Connector? cj2 = GetClosestOpenEnd(j2, juncaoJoelho, tol);
+                if (cj1 == null || cj2 == null) erros.Add("Joelho: conectores de teste não localizados.");
+                else
+                {
+                    try { doc.Create.NewElbowFitting(cj1, cj2); }
+                    catch (System.Exception ex) { erros.Add($"Joelho: {ex.Message}"); }
+                }
+
+                // tê: dois tubos colineares e um perpendicular
+                XYZ baseTe = origem + new XYZ(20, 0, 0);
+                XYZ juncaoTe = baseTe + new XYZ(2, 0, 0);
+                Pipe t1 = Criar(baseTe, juncaoTe);
+                Pipe t2 = Criar(juncaoTe, baseTe + new XYZ(4, 0, 0));
+                Pipe t3 = Criar(juncaoTe, baseTe + new XYZ(2, 2, 0));
+                doc.Regenerate();
+                Connector? ct1 = GetClosestOpenEnd(t1, juncaoTe, tol);
+                Connector? ct2 = GetClosestOpenEnd(t2, juncaoTe, tol);
+                Connector? ct3 = GetClosestOpenEnd(t3, juncaoTe, tol);
+                if (ct1 == null || ct2 == null || ct3 == null) erros.Add("Tê: conectores de teste não localizados.");
+                else
+                {
+                    try { doc.Create.NewTeeFitting(ct1, ct2, ct3); }
+                    catch (System.Exception ex) { erros.Add($"Tê: {ex.Message}"); }
+                }
+            }
+            catch (System.Exception ex)
+            {
+                erros.Add($"Teste de conexões: {ex.Message}");
+            }
+            finally
+            {
+                if (sub.HasStarted() && !sub.HasEnded()) sub.RollBack();
+            }
+            return (erros.Count == 0, string.Join(" | ", erros));
+        }
+
+        /// <summary>
+        /// Aponta onde o traçado ficou sem peça de conexão: cantos em que dois tubos foram ligados direto (sem joelho)
+        /// e pontas de tubo encostadas em outro tubo sem conexão (tê/joelho não criado).
+        /// </summary>
+        public static List<ProblemaConexao> ListarProblemasDeConexao(IReadOnlyList<Pipe> pipes)
+        {
+            var problemas = new List<ProblemaConexao>();
+            var vistos = new HashSet<string>();
+            const double tol = 0.05;
+            string Par(Pipe a, Pipe b) => a.Id.Value < b.Id.Value ? $"{a.Id.Value}-{b.Id.Value}" : $"{b.Id.Value}-{a.Id.Value}";
+
+            foreach (var p in pipes)
+            {
+                if (!p.IsValidObject || p.ConnectorManager == null) continue;
+                foreach (Connector c in p.ConnectorManager.Connectors)
+                {
+                    if (c.ConnectorType != ConnectorType.End) continue;
+
+                    if (c.IsConnected)
+                    {
+                        foreach (Connector r in c.AllRefs)
+                        {
+                            if (r.Owner is not Pipe outro || outro.Id == p.Id || r.ConnectorType != ConnectorType.End) continue;
+                            double angulo = c.CoordinateSystem.BasisZ.AngleTo(r.CoordinateSystem.BasisZ);
+                            if (Math.Abs(angulo - Math.PI) <= 0.03) continue;       // continuação reta: não é canto
+                            if (vistos.Add(Par(p, outro)))
+                                problemas.Add(new ProblemaConexao(p.Id, $"Canto sem joelho: os tubos {p.Id.Value} e {outro.Id.Value} foram ligados direto, sem peça de conexão."));
+                        }
+                    }
+                    else
+                    {
+                        foreach (var outro in pipes)
+                        {
+                            if (!outro.IsValidObject || outro.Id == p.Id || outro.Location is not LocationCurve lc || lc.Curve is not Line linha) continue;
+                            IntersectionResult? proj = linha.Project(c.Origin);
+                            if (proj != null && proj.Distance <= tol)
+                            {
+                                if (vistos.Add(Par(p, outro)))
+                                    problemas.Add(new ProblemaConexao(p.Id, $"Conexão não criada: a ponta do tubo {p.Id.Value} encosta no tubo {outro.Id.Value} mas não há joelho/tê."));
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            return problemas;
         }
 
         private static Connector? GetClosestOpenEnd(Pipe pipe, XYZ target, double tol)

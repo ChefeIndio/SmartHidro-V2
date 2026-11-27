@@ -878,7 +878,7 @@
                                         <TextBlock Text="Viscosidade Cinemática (m²/s):" FontWeight="SemiBold" Foreground="#9A3412" VerticalAlignment="Center" Margin="0,0,8,0" />
                                         <TextBox x:Name="RedeViscosidadeTextBox" Width="130" Text="0,000001003" Margin="0,0,16,0" />
                                         <TextBlock Text="Material:" FontWeight="SemiBold" Foreground="#9A3412" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                        <ComboBox x:Name="RedeMaterialComboBox" Width="150" Margin="0,0,16,0" ToolTip="O dimensionamento usa somente as bitolas deste material do catálogo." />
+                                        <ComboBox x:Name="RedeMaterialComboBox" Width="150" Margin="0,0,16,0" DropDownOpened="RedeMaterialComboBox_DropDownOpened" ToolTip="O dimensionamento usa somente as bitolas deste material do catálogo." />
                                         <TextBlock Text="P mín. ponto (m.c.a.):" FontWeight="SemiBold" Foreground="#9A3412" VerticalAlignment="Center" Margin="0,0,6,0" />
                                         <TextBox x:Name="RedePressaoMinimaTextBox" Width="50" Text="1,0" Margin="0,0,16,0" ToolTip="NBR 5626:2020 — pressão dinâmica mínima nos pontos de utilização: 10 kPa (≈ 1,0 m.c.a.). Aumente se o fabricante do aparelho exigir mais." />
                                         <Button Content="Calcular Rede Hidráulica" Style="{StaticResource PrimaryButton}" Click="CalcularRede_Click" />

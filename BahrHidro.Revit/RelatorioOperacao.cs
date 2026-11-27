@@ -334,7 +334,7 @@ namespace BahrHidro.Revit
                     RelatorioOperacao.RegistrarFalhaRevit(RelatorioOperacao.TipoAvisoRevit, texto, ids, _nomeTransacao);
                     fa.DeleteWarning(f);
                 }
-                else if (_resolverErros && f.HasResolutions())
+                else if (_resolverErros && f.HasResolutions() && !f.HasResolutionOfType(FailureResolutionType.DeleteElements))
                 {
                     RelatorioOperacao.RegistrarFalhaRevit(RelatorioOperacao.TipoResolvido, texto, ids, _nomeTransacao);
                     fa.ResolveFailure(f);
@@ -342,7 +342,15 @@ namespace BahrHidro.Revit
                 }
                 else
                 {
-                    RelatorioOperacao.RegistrarFalhaRevit(RelatorioOperacao.TipoErroRevit, texto, ids, _nomeTransacao);
+                    // A resolução padrão de vários erros é EXCLUIR elementos: aplicá-la apagaria, em silêncio, conexões ou tubos
+                    // gerados pelo plugin. Em vez disso a operação é revertida e o motivo é informado.
+                    string detalheResolucao = string.Empty;
+                    if (f.HasResolutions())
+                    {
+                        try { detalheResolucao = $" (o Revit só oferecia: \"{f.GetDefaultResolutionCaption()}\" — não aplicado para não excluir elementos gerados)"; }
+                        catch (Autodesk.Revit.Exceptions.InvalidOperationException) { detalheResolucao = " (o Revit só oferecia excluir elementos — não aplicado)"; }
+                    }
+                    RelatorioOperacao.RegistrarFalhaRevit(RelatorioOperacao.TipoErroRevit, texto + detalheResolucao, ids, _nomeTransacao);
                     RelatorioOperacao.MarcarTransacaoRevertida(_nomeTransacao);
                     return FailureProcessingResult.ProceedWithRollBack;
                 }

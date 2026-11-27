@@ -311,6 +311,13 @@ namespace BahrHidro.Revit
             var plano = PlanejadorRamaisAguaFria.Planejar(alvosPlano, origemLocal,
                 new OpcoesPlanejamentoAF { OffsetLateralM = aguaQuente ? 0.15 : 0.0 });
             foreach (var alerta in plano.Alertas) logs.Add("[Planejamento] " + alerta);
+            if (supplyInfo.HasValue)
+            {
+                double menorDistM = resolvedTargets.Min(rt => Math.Sqrt(Math.Pow(rt.WallXFeet - supplyInfo.Value.Origin.X, 2) + Math.Pow(rt.WallYFeet - supplyInfo.Value.Origin.Y, 2))) * 0.3048;
+                logs.Add($"[Origem] '{supplyInfo.Value.Name}' ({(aguaQuente ? "aquecedor" : "reservatório/hidrômetro")}), a {menorDistM:F1} m do aparelho mais próximo.");
+                if (menorDistM > 8.0)
+                    logs.Add("[Aviso] A origem está longe dos aparelhos: confira se é a origem correta. Uma origem errada cria uma linha longa sem necessidade.");
+            }
             if (plano.Tronco == null)
                 logs.Add("[Traçado] Um único ramal e nenhuma origem de água encontrada: o tronco não foi criado. Ligue o ramal à origem (reservatório/aquecedor) manualmente.");
 
@@ -328,6 +335,17 @@ namespace BahrHidro.Revit
             {
                 tx.Start();
 
+                // Antes de criar qualquer tubo: o Revit consegue criar joelho e tê para este tipo de tubo e este diâmetro?
+                // Sem isso o traçado sai com tubos soltos ou ligados em canto vivo, sem nenhuma mensagem.
+                var testeConexoes = PipeFittingAutoConnector.VerificarConexoes(doc, pipeTypeId, systemTypeId, baseLevel.Id, diameterFeet);
+                if (!testeConexoes.Ok)
+                    throw new InvalidOperationException(
+                        $"O Revit não conseguiu criar joelho/tê para o tipo de tubo '{doc.GetElement(pipeTypeId)?.Name}' (Ø {request.InitialDiameterMm:F0} mm): {testeConexoes.Detalhe}\n\n" +
+                        "Sem essas peças o traçado ficaria com tubos soltos ou em canto vivo, por isso nada foi criado.\n" +
+                        "Confira, nas Preferências de Roteamento do tipo de tubo, se há joelho e tê/derivação cadastrados para esse diâmetro " +
+                        "e se as famílias correspondentes estão carregadas no projeto.");
+
+                var todosTubos = new List<Pipe>();
                 var trunkJunctions = new List<TrunkJunction>();
                 bool troncoAoLongoDeU = plano.Tronco?.AoLongoDeU ?? true;
                 double kTronco = plano.Tronco?.CoordM ?? 0.0;
@@ -429,6 +447,7 @@ namespace BahrHidro.Revit
                         }
 
                         var branchPipes = CreatePipeChain(doc, systemTypeId, pipeTypeId, baseLevel.Id, diameterFeet, BuildCleanPolyline(pontosPrumada), ref fittingsCreated);
+                        todosTubos.AddRange(branchPipes);
                         if (branchPipes.Count == 0)
                         {
                             logs.Add($"[Aviso] '{pt.Name}': trecho curto demais, nenhuma prumada criada.");
@@ -498,6 +517,7 @@ namespace BahrHidro.Revit
                             XYZ pFimLigacao = PRamal(ramal, alongLigacao, kTronco, zLinha);
                             pNoTronco = pFimLigacao;
                             var subida = CreatePipeChain(doc, systemTypeId, pipeTypeId, baseLevel.Id, diameterFeet, BuildCleanPolyline(new List<XYZ> { pAtt, pFimLigacao }), ref fittingsCreated);
+                            todosTubos.AddRange(subida);
                             if (subida.Count > 0)
                             {
                                 pipesCreated += subida.Count;
@@ -513,6 +533,7 @@ namespace BahrHidro.Revit
                         }
 
                         var linha = ConnectTrunkSegments(doc, systemTypeId, pipeTypeId, baseLevel.Id, diameterFeet, junctionsLinha, ref pipesCreated, ref fittingsCreated, ref totalLengthFeet);
+                        todosTubos.AddRange(linha);
 
                         if (ramal.Ligacao == LigacaoRamal.ProlongamentoAteTronco && pNoTronco != null && linha.Count > 0)
                         {
@@ -550,6 +571,7 @@ namespace BahrHidro.Revit
                         XYZ sTrunk = troncoAoLongoDeU ? ParaMundoFt(alongFinalOrigem, kTronco, zLinha) : ParaMundoFt(kTronco, alongFinalOrigem, zLinha);
                         var supplyPoints = BuildCleanPolyline(new List<XYZ> { s0, s1, s2, s2b, sTrunk });
                         var supplyPipes = CreatePipeChain(doc, systemTypeId, pipeTypeId, baseLevel.Id, diameterFeet, supplyPoints, ref fittingsCreated);
+                        todosTubos.AddRange(supplyPipes);
 
                         if (supplyPipes.Count > 0)
                         {
@@ -576,6 +598,7 @@ namespace BahrHidro.Revit
                     }
 
                     var createdTrunkSegments = ConnectTrunkSegments(doc, systemTypeId, pipeTypeId, baseLevel.Id, diameterFeet, trunkJunctions, ref pipesCreated, ref fittingsCreated, ref totalLengthFeet);
+                    todosTubos.AddRange(createdTrunkSegments);
 
                     // Inserção automática de Registo de Gaveta no início da distribuição do núcleo/pavimento
                     if (request.InsertValvesAutomatically && createdTrunkSegments.Count > 0)
@@ -591,6 +614,18 @@ namespace BahrHidro.Revit
                             }
                         }
                     }
+                }
+
+                // Passada final: reconecta o que ficou solto e informa, com os ids, onde NÃO há joelho/tê
+                var tubosValidos = todosTubos.Where(t => t.IsValidObject).Distinct().ToList();
+                if (tubosValidos.Count > 0)
+                {
+                    doc.Regenerate();
+                    PipeFittingAutoConnector.ConnectPipesWithElbows(doc, tubosValidos);
+                    var pendencias = PipeFittingAutoConnector.ListarProblemasDeConexao(tubosValidos.Where(t => t.IsValidObject).ToList());
+                    foreach (var pendencia in pendencias) RelatorioOperacao.RegistrarAviso(pendencia.Motivo, pendencia.Id);
+                    if (pendencias.Count > 0)
+                        logs.Add($"[Conexões] {pendencias.Count} ponto(s) do traçado ficaram sem joelho/tê. Os ids estão no relatório da operação; verifique as Preferências de Roteamento do tipo de tubo.");
                 }
 
                 tx.Commit();
@@ -2325,8 +2360,13 @@ namespace BahrHidro.Revit
                 // mesmo conector de água fria, e as redes nasciam sobrepostas.
                 bool ehAquecedor = fullName.Contains("aquecedor") || fullName.Contains("boiler") || fullName.Contains("caldeira") ||
                                    fullName.Contains("acumulador") || fullName.Contains("heater") || fullName.Contains("termico");
-                bool ehOrigemFria = fullName.Contains("reservat") || fullName.Contains("caixa") || fullName.Contains("tank") ||
-                                    fullName.Contains("cisterna") || fullName.Contains("hidrometro") || fullName.Contains("meter");
+                // Caixa sifonada, de gordura e de inspeção são esgoto: antes qualquer nome com "caixa" podia virar a ORIGEM de água
+                if (fullName.Contains("sifon") || fullName.Contains("gordura") || fullName.Contains("inspec") ||
+                    fullName.Contains("passagem") || fullName.Contains("esgoto") || fullName.Contains("sanit") || fullName.Contains("ralo"))
+                    continue;
+                bool ehOrigemFria = fullName.Contains("reservat") || fullName.Contains("tank") || fullName.Contains("cisterna") ||
+                                    fullName.Contains("hidrometro") || fullName.Contains("cavalete") || fullName.Contains("meter") ||
+                                    (fullName.Contains("caixa") && (fullName.Contains("agua") || fullName.Contains("dagua")));
                 if (aguaQuente ? !ehAquecedor : (!ehOrigemFria || ehAquecedor))
                     continue;
 
@@ -2335,7 +2375,7 @@ namespace BahrHidro.Revit
 
                 foreach (Connector c in conns)
                 {
-                    if (c.Domain == Domain.DomainPiping && !c.IsConnected && (!aguaQuente || ConectorEhAguaQuente(c)))
+                    if (c.Domain == Domain.DomainPiping && !c.IsConnected && (aguaQuente ? ConectorEhAguaQuente(c) : ConectorServeAguaFria(c)))
                     {
                         XYZ dir = c.CoordinateSystem.BasisZ;
                         XYZ dirXY = new XYZ(dir.X, dir.Y, 0);
@@ -2345,6 +2385,18 @@ namespace BahrHidro.Revit
                 }
             }
             return null;
+        }
+
+        // Origem de água fria: conector de água fria (ou de tipo indefinido, comum em famílias genéricas de reservatório).
+        // Conectores de esgoto, ventilação ou água quente nunca servem.
+        private static bool ConectorServeAguaFria(Connector c)
+        {
+            try
+            {
+                var tipo = c.PipeSystemType;
+                return tipo == PipeSystemType.DomesticColdWater || tipo == PipeSystemType.UndefinedSystemType || tipo == PipeSystemType.Global;
+            }
+            catch (Autodesk.Revit.Exceptions.InvalidOperationException) { return true; }
         }
 
         private static bool ConectorEhAguaQuente(Connector c)
