@@ -14,7 +14,7 @@ namespace SmartHidro.Installer
 {
     internal class Program
     {
-        private const string GitHubRepo = "ChefeIndio/BAHRHIDRO";
+        private const string GitHubRepo = "ChefeIndio/SmartHidro-V2";
         private static readonly string[] SupportedRevitYears = { "2025", "2026" };
 
         static async Task Main(string[] args)

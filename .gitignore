@@ -20,3 +20,6 @@ obj/
 # Chaves privadas de licenciamento (NUNCA versionar)
 *.pem
 bahrhidro_chave_mestra/
+
+# Backups manuais
+*.bak

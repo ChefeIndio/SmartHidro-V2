@@ -30,6 +30,8 @@ namespace BahrHidro.Revit
             WriteIndented = true
         };
 
+        private static readonly HashSet<string> BibliotecasJaTentadas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         public static List<PipeProfile> CarregarPerfis()
         {
             if (!File.Exists(CaminhoJson))
@@ -40,8 +42,9 @@ namespace BahrHidro.Revit
                 string json = File.ReadAllText(CaminhoJson);
                 return JsonSerializer.Deserialize<List<PipeProfile>>(json) ?? new List<PipeProfile>();
             }
-            catch
+            catch (Exception exPerfis)
             {
+                RelatorioOperacao.Registrar(exPerfis, "perfis_tubulacao.json ilegível: usando lista vazia");
                 return new List<PipeProfile>();
             }
         }
@@ -74,7 +77,7 @@ namespace BahrHidro.Revit
 
                 File.WriteAllText(CaminhoJson, JsonSerializer.Serialize(perfis, JsonOptions));
             }
-            catch { }
+            catch (Exception exSvc1) { RelatorioOperacao.Registrar(exSvc1, "PipeRoutingProfileService"); }
         }
 
         public static bool PipeTypeEstaPronto(PipeType pipeType)
@@ -124,10 +127,14 @@ namespace BahrHidro.Revit
                 if (salvo != null && PipeTypeEstaPronto(salvo)) return salvo;
             }
             string caminhoRvt = ResolverCaminhoBiblioteca(perfil, sistema);
-            if (!string.IsNullOrWhiteSpace(caminhoRvt) && File.Exists(caminhoRvt) && !doc.IsModifiable)
+            // Abrir o .rvt da biblioteca é caro: no máximo UMA tentativa por documento e biblioteca nesta sessão.
+            // Antes, se a importação não gerasse um tipo pronto, o arquivo era reaberto a cada chamada.
+            if (!string.IsNullOrWhiteSpace(caminhoRvt) && File.Exists(caminhoRvt) && !doc.IsModifiable
+                && BibliotecasJaTentadas.Add($"{doc.Title}|{caminhoRvt}"))
             {
                 var imp = ImportarPipeTypeDeBiblioteca(doc, caminhoRvt, perfil?.PipeTypeName ?? "");
                 if (imp != null && PipeTypeEstaPronto(imp)) { SalvarPerfil(sistema, imp.Name, caminhoRvt); return imp; }
+                RelatorioOperacao.RegistrarAviso($"A biblioteca '{Path.GetFileName(caminhoRvt)}' não forneceu um tipo de tubo com joelho/tê prontos; seguindo com os tipos do projeto.");
             }
             var prontos = ListarPipeTypesProntos(doc).Where(pt => !pt.Name.Equals("Default", StringComparison.OrdinalIgnoreCase)).ToList();
             if (prontos.Count > 0) return EscolherMelhorParaSistema(prontos, sistema) ?? prontos.First();
@@ -136,11 +143,17 @@ namespace BahrHidro.Revit
             if (fb != null) { ConfigurarPreferenciasComSeguranca(doc, fb); return fb; }
             return null;
         }
-        public static int PrioridadeExibicao(PipeType pt)
+        public static int PrioridadeExibicao(PipeType pt) => PrioridadeExibicao(pt, CarregarPerfis());
+
+        /// <summary>
+        /// Versão para listas: recebe os perfis já carregados. Antes, o JSON era relido do disco para CADA tipo de tubo
+        /// ao montar a lista de opções.
+        /// </summary>
+        public static int PrioridadeExibicao(PipeType pt, IReadOnlyList<PipeProfile> perfis)
         {
             if (pt == null) return 9;
             string n = RemoverAcentos(pt.Name).ToLowerInvariant();
-            if (CarregarPerfis().Any(p => !string.IsNullOrWhiteSpace(p.PipeTypeName) && n.Contains(RemoverAcentos(p.PipeTypeName).ToLowerInvariant()))) return 0;
+            if (perfis.Any(p => !string.IsNullOrWhiteSpace(p.PipeTypeName) && n.Contains(RemoverAcentos(p.PipeTypeName).ToLowerInvariant()))) return 0;
             if (n.Contains("amanco") || n.Contains("soldavel") || n.Contains("tigre")) return 1;
             if (PipeTypeEstaPronto(pt) && !n.Equals("default")) return 2;
             return 3;
@@ -230,14 +243,14 @@ namespace BahrHidro.Revit
                         options);
                 });
 
-                var ptImp = BuscarPipeTypePorNome(docDestino, nomeReal); if (ptImp != null) { ExecutarEmTransacao(docDestino, "Smart Hidro - Ativar Conexoes", () => { var rpm = ptImp.RoutingPreferenceManager; foreach (var g in new[] { RoutingPreferenceRuleGroupType.Elbows, RoutingPreferenceRuleGroupType.Junctions, RoutingPreferenceRuleGroupType.Transitions, RoutingPreferenceRuleGroupType.Unions, RoutingPreferenceRuleGroupType.Caps }) for (int i = 0; i < rpm.GetNumberOfRules(g); i++) if (rpm.GetRule(g, i) is var r && r != null && docDestino.GetElement(r.MEPPartId) is FamilySymbol fs && !fs.IsActive) try { fs.Activate(); } catch { } try { docDestino.Regenerate(); } catch { } }); } return ptImp;
+                var ptImp = BuscarPipeTypePorNome(docDestino, nomeReal); if (ptImp != null) { ExecutarEmTransacao(docDestino, "Smart Hidro - Ativar Conexoes", () => { var rpm = ptImp.RoutingPreferenceManager; foreach (var g in new[] { RoutingPreferenceRuleGroupType.Elbows, RoutingPreferenceRuleGroupType.Junctions, RoutingPreferenceRuleGroupType.Transitions, RoutingPreferenceRuleGroupType.Unions, RoutingPreferenceRuleGroupType.Caps }) for (int i = 0; i < rpm.GetNumberOfRules(g); i++) if (rpm.GetRule(g, i) is var r && r != null && docDestino.GetElement(r.MEPPartId) is FamilySymbol fs && !fs.IsActive) try { fs.Activate(); } catch (Exception exSvc2) { RelatorioOperacao.Registrar(exSvc2, "PipeRoutingProfileService"); } try { docDestino.Regenerate(); } catch (Exception exSvc3) { RelatorioOperacao.Registrar(exSvc3, "PipeRoutingProfileService"); } }); } return ptImp;
             }
-            catch (Exception ex) { try { Directory.CreateDirectory(Path.Combine(PastaConfig, "Logs")); File.AppendAllText(Path.Combine(PastaConfig, "Logs", "PipeRoutingProfile.log"), "[" + DateTime.Now.ToString("HH:mm:ss") + "] ImportErro: " + ex.Message + "\r\n"); } catch { } return null; }
+            catch (Exception ex) { try { Directory.CreateDirectory(Path.Combine(PastaConfig, "Logs")); File.AppendAllText(Path.Combine(PastaConfig, "Logs", "PipeRoutingProfile.log"), "[" + DateTime.Now.ToString("HH:mm:ss") + "] ImportErro: " + ex.Message + "\r\n"); } catch (Exception exSvc4) { RelatorioOperacao.Registrar(exSvc4, "PipeRoutingProfileService"); } return null; }
             finally
             {
                 if (libDoc != null)
                 {
-                    try { libDoc.Close(false); } catch { }
+                    try { libDoc.Close(false); } catch (Exception exSvc5) { RelatorioOperacao.Registrar(exSvc5, "PipeRoutingProfileService"); }
                 }
             }
         }
@@ -255,7 +268,7 @@ namespace BahrHidro.Revit
                 ExecutarEmTransacao(doc, "Smart Hidro - Configurar Preferencias", () =>
                 {
                     var rpm = pipeType.RoutingPreferenceManager;
-                    try { rpm.PreferredJunctionType = PreferredJunctionType.Tee; } catch { }
+                    try { rpm.PreferredJunctionType = PreferredJunctionType.Tee; } catch (Exception exSvc6) { RelatorioOperacao.Registrar(exSvc6, "PipeRoutingProfileService"); }
 
                     TentarAdicionarRegraSegura(doc, rpm, conexoes, RoutingPreferenceRuleGroupType.Elbows);
                     TentarAdicionarRegraSegura(doc, rpm, conexoes, RoutingPreferenceRuleGroupType.Junctions);
@@ -264,7 +277,7 @@ namespace BahrHidro.Revit
                     TentarAdicionarRegraSegura(doc, rpm, conexoes, RoutingPreferenceRuleGroupType.Caps);
                 });
             }
-            catch { }
+            catch (Exception exSvc7) { RelatorioOperacao.Registrar(exSvc7, "PipeRoutingProfileService"); }
         }
 
         private static void TentarAdicionarRegraSegura(
@@ -296,7 +309,7 @@ namespace BahrHidro.Revit
                     rpm.AddRule(groupType, regra, 0);
                     return;
                 }
-                catch { }
+                catch (Exception exSvc8) { RelatorioOperacao.Registrar(exSvc8, "PipeRoutingProfileService"); }
             }
         }
 

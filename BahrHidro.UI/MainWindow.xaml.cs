@@ -2127,7 +2127,7 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
     {
         try
         {
-            UpdateStatusText.Text = "Consultando repositório ChefeIndio/BAHRHIDRO no GitHub...";
+            UpdateStatusText.Text = "Consultando repositório ChefeIndio/SmartHidro-V2 no GitHub...";
             var res = await GitHubUpdateService.CheckForUpdatesAsync();
             UpdateStatusText.Text = res.StatusSummary;
         }

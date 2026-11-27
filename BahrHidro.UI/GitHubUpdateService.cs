@@ -23,8 +23,8 @@ namespace BahrHidro.UI
 
     public static class GitHubUpdateService
     {
-        private const string GitHubCommitApiUrl = "https://api.github.com/repos/ChefeIndio/BAHRHIDRO/commits/main";
-        private const string GitHubRepoWebUrl = "https://github.com/ChefeIndio/BAHRHIDRO";
+        private const string GitHubCommitApiUrl = "https://api.github.com/repos/ChefeIndio/SmartHidro-V2/commits/main";
+        private const string GitHubRepoWebUrl = "https://github.com/ChefeIndio/SmartHidro-V2";
 
         private static readonly HttpClient Http = CreateHttpClient();
 
@@ -143,6 +143,8 @@ namespace BahrHidro.UI
             string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             string[] commonDirs =
             {
+                Path.Combine(userProfile, "source", "repos", "SmartHidro-V2"),
+                Path.Combine(userProfile, "Documents", "GitHub", "SmartHidro-V2"),
                 Path.Combine(userProfile, "source", "repos", "BAHRHIDRO"),
                 Path.Combine(userProfile, "Documents", "GitHub", "BAHRHIDRO"),
                 Path.Combine(userProfile, "Desktop", "BAHRHIDRO"),

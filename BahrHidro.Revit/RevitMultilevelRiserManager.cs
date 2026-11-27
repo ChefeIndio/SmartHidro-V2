@@ -172,7 +172,7 @@ columnNodesZ.AddRange(allNodesZ);
                             if (pA.DistanceTo(pB) < MinSegmentFeet) continue;
 
                             PipeFittingAutoConnector.EnsureElbowRoutingPreference(doc, pipeTypeId);
-                            ElementId segLvlId = Floor3DAndRiserContinuityService.ResolveLevelIdForZ(doc, (pA.Z + pB.Z) * 0.5, lowestLevel.Id);
+                            ElementId segLvlId = Floor3DAndRiserContinuityService.ResolveLevelIdForZ(levels, (pA.Z + pB.Z) * 0.5, lowestLevel.Id);
                             Pipe vPipe = Pipe.Create(doc, sysTypeId, pipeTypeId, segLvlId, pA, pB);
                             SetPipeDiameter(vPipe, riserDiaFeet);
                             SetPipeComment(vPipe, $"BahrHidroRiser|{riserCode}|Disc={disc}");
@@ -200,7 +200,7 @@ columnNodesZ.AddRange(allNodesZ);
                                 if (floorAttachPt.DistanceTo(jPt) < MinSegmentFeet) continue;
 
                                 PipeFittingAutoConnector.EnsureElbowRoutingPreference(doc, pipeTypeId);
-                                ElementId tieLvlId = Floor3DAndRiserContinuityService.ResolveLevelIdForZ(doc, jZ, lowestLevel.Id);
+                                ElementId tieLvlId = Floor3DAndRiserContinuityService.ResolveLevelIdForZ(levels, jZ, lowestLevel.Id);
                                 Pipe tiePipe = Pipe.Create(doc, sysTypeId, pipeTypeId, tieLvlId, floorAttachPt, jPt);
                                 SetPipeDiameter(tiePipe, riserDiaFeet);
                                 SetPipeComment(tiePipe, $"BahrHidroRiser|{riserCode}-Ramal|Disc={disc}");

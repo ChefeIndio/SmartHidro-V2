@@ -161,7 +161,7 @@ namespace BahrHidro.Revit
             }
             if (groupType == RoutingPreferenceRuleGroupType.Junctions)
             {
-                try { rpm.PreferredJunctionType = PreferredJunctionType.Tee; } catch { }
+                try { rpm.PreferredJunctionType = PreferredJunctionType.Tee; } catch (Exception exTe) { RelatorioOperacao.Registrar(exTe, "PreferredJunctionType"); }
             }
             try
             {
@@ -169,8 +169,9 @@ namespace BahrHidro.Revit
                 novaRegra.AddCriterion(PrimarySizeCriterion.All());
                 rpm.AddRule(groupType, novaRegra, 0);
             }
-            catch
+            catch (Exception exRegra)
             {
+                RelatorioOperacao.Registrar(exRegra, "Regra de roteamento não adicionada");
                 return false;
             }
             RelatorioOperacao.RegistrarAviso($"Preferência de traçado criada no tipo de tubo: {groupType} → {symbol.FamilyName} ({symbol.Name}). Confira se é a conexão desejada.");

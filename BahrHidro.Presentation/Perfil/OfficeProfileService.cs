@@ -34,9 +34,7 @@ namespace BahrHidro.UI
         {
             get
             {
-                string dir = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "BahrHidro");
+                string dir = OfficeProfilePaths.Pasta;
                 Directory.CreateDirectory(dir);
                 return Path.Combine(dir, "office_profile.json");
             }
@@ -55,7 +53,10 @@ namespace BahrHidro.UI
                         return loaded;
                 }
             }
-            catch { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                OfficeProfilePaths.RegistrarErro("Configurações do escritório ilegíveis; usando o padrão", ex);
+            }
 
             return new OfficeProfileConfig();
         }
@@ -63,7 +64,7 @@ namespace BahrHidro.UI
         public static void SaveCurrent(OfficeProfileConfig config)
         {
             string json = JsonSerializer.Serialize(config, JsonOpts);
-            File.WriteAllText(DefaultProfilePath, json);
+            OfficeProfilePaths.GravarAtomico(DefaultProfilePath, json);
         }
 
         public static void ExportToFile(OfficeProfileConfig config, string filePath)

@@ -1,4 +1,3 @@
-#nullable disable
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -9,22 +8,36 @@ namespace BahrHidro.Revit
 {
     public static class Floor3DAndRiserContinuityService
     {
+        private const string PrefixoVista = "SmartHidro - 3D Andar - ";
+
+        public static List<Level> ListarNiveis(Document doc)
+            => new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().OrderBy(l => l.Elevation).ToList();
+
         public static ElementId ResolveLevelIdForZ(Document doc, double zFeet, ElementId fallbackLevelId)
+            => ResolveLevelIdForZ(ListarNiveis(doc), zFeet, fallbackLevelId);
+
+        /// <summary>
+        /// Versão para laços: recebe os níveis já ordenados por cota. Antes, cada chamada refazia a coleta no documento
+        /// (uma consulta por segmento de prumada). Regra: maior nível com cota ≤ z + 5 cm; abaixo de todos, o mais baixo.
+        /// </summary>
+        public static ElementId ResolveLevelIdForZ(IReadOnlyList<Level> niveisOrdenados, double zFeet, ElementId fallbackLevelId)
         {
-            var levels = new FilteredElementCollector(doc)
-                .OfClass(typeof(Level))
-                .Cast<Level>()
-                .OrderBy(l => l.Elevation)
-                .ToList();
+            if (niveisOrdenados == null || niveisOrdenados.Count == 0) return fallbackLevelId;
 
-            if (levels.Count == 0)
-                return fallbackLevelId;
-
-            // Maior nivel cuja cota seja <= zFeet + 5 cm; se abaixo de todos, pega o mais baixo
-            var abaixoOuNoNivel = levels.LastOrDefault(l => l.Elevation <= zFeet + UnitUtils.ConvertToInternalUnits(0.05, UnitTypeId.Meters));
-            return abaixoOuNoNivel?.Id ?? levels.First().Id;
+            double tolerancia = UnitUtils.ConvertToInternalUnits(0.05, UnitTypeId.Meters);
+            Level? escolhido = null;
+            foreach (var nivel in niveisOrdenados)
+            {
+                if (nivel.Elevation <= zFeet + tolerancia) escolhido = nivel;
+                else break;
+            }
+            return (escolhido ?? niveisOrdenados[0]).Id;
         }
 
+        /// <summary>
+        /// Cria (ou ATUALIZA) uma vista 3D por pavimento com a caixa de corte dos tubos. Antes, cada execução criava
+        /// vistas novas com sufixo "(1)", "(2)"..., acumulando duplicatas; agora a vista do plugin existente é reaproveitada.
+        /// </summary>
         public static List<View3D> CreatePerFloor3DViews(Document doc)
         {
             var createdViews = new List<View3D>();
@@ -34,15 +47,9 @@ namespace BahrHidro.Revit
                 .OfClass(typeof(ViewFamilyType))
                 .Cast<ViewFamilyType>()
                 .FirstOrDefault(v => v.ViewFamily == ViewFamily.ThreeDimensional);
-
             if (vft3D == null) return createdViews;
 
-            var levels = new FilteredElementCollector(doc)
-                .OfClass(typeof(Level))
-                .Cast<Level>()
-                .OrderBy(l => l.Elevation)
-                .ToList();
-
+            var levels = ListarNiveis(doc);
             if (levels.Count == 0) return createdViews;
 
             var pipes = new FilteredElementCollector(doc)
@@ -51,15 +58,17 @@ namespace BahrHidro.Revit
                 .Cast<Pipe>()
                 .Where(p => p.IsValidObject)
                 .ToList();
-
             if (pipes.Count == 0) return createdViews;
 
-            var existingViewNames = new HashSet<string>(
-                new FilteredElementCollector(doc)
-                    .OfClass(typeof(View3D))
-                    .Cast<View3D>()
-                    .Where(v => !v.IsTemplate)
-                    .Select(v => v.Name),
+            var vistasDoPlugin = new FilteredElementCollector(doc)
+                .OfClass(typeof(View3D))
+                .Cast<View3D>()
+                .Where(v => !v.IsTemplate && v.Name.StartsWith(PrefixoVista, StringComparison.OrdinalIgnoreCase))
+                .GroupBy(v => v.Name, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+            var nomesEmUso = new HashSet<string>(
+                new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>().Select(v => v.Name),
                 StringComparer.OrdinalIgnoreCase);
 
             double padXY = UnitUtils.ConvertToInternalUnits(1.20, UnitTypeId.Meters);
@@ -80,12 +89,10 @@ namespace BahrHidro.Revit
                     double zMid = (lc.Curve.GetEndPoint(0).Z + lc.Curve.GetEndPoint(1).Z) * 0.5;
                     return zMid >= minZ && zMid <= maxZ;
                 }).ToList();
-
                 if (floorPipes.Count == 0) continue;
 
                 double minX = double.MaxValue, minY = double.MaxValue;
                 double maxX = double.MinValue, maxY = double.MinValue;
-
                 foreach (var fp in floorPipes)
                 {
                     if (fp.Location is not LocationCurve lc) continue;
@@ -96,7 +103,6 @@ namespace BahrHidro.Revit
                     maxX = Math.Max(maxX, Math.Max(p0.X, p1.X));
                     maxY = Math.Max(maxY, Math.Max(p0.Y, p1.Y));
                 }
-
                 if (minX > maxX) continue;
 
                 var box = new BoundingBoxXYZ
@@ -105,18 +111,25 @@ namespace BahrHidro.Revit
                     Max = new XYZ(maxX + padXY, maxY + padXY, maxZ)
                 };
 
-                string baseName = $"SmartHidro - 3D Andar - {lvl.Name}";
-                string finalName = baseName;
-                int suffix = 1;
-                while (existingViewNames.Contains(finalName))
-                {
-                    finalName = $"{baseName} ({suffix++})";
-                }
-
+                string nomeBase = PrefixoVista + lvl.Name;
                 try
                 {
-                    View3D v3d = View3D.CreateIsometric(doc, vft3D.Id);
-                    v3d.Name = finalName;
+                    View3D v3d;
+                    if (vistasDoPlugin.TryGetValue(nomeBase, out var existente))
+                    {
+                        v3d = existente;
+                    }
+                    else
+                    {
+                        string nomeFinal = nomeBase;
+                        int sufixo = 1;
+                        while (nomesEmUso.Contains(nomeFinal)) nomeFinal = $"{nomeBase} ({sufixo++})";
+
+                        v3d = View3D.CreateIsometric(doc, vft3D.Id);
+                        v3d.Name = nomeFinal;
+                        nomesEmUso.Add(nomeFinal);
+                    }
+
                     v3d.DetailLevel = ViewDetailLevel.Fine;
                     v3d.SetSectionBox(box);
                     v3d.IsSectionBoxActive = true;
@@ -126,12 +139,17 @@ namespace BahrHidro.Revit
                         var ogsWall = new OverrideGraphicSettings().SetSurfaceTransparency(65);
                         v3d.SetCategoryOverrides(new ElementId(BuiltInCategory.OST_Walls), ogsWall);
                     }
-                    catch { }
+                    catch (Exception ex)
+                    {
+                        RelatorioOperacao.Registrar(ex, $"Transparência das paredes na vista 3D do andar '{lvl.Name}'");
+                    }
 
-                    existingViewNames.Add(finalName);
                     createdViews.Add(v3d);
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    RelatorioOperacao.Registrar(ex, $"Vista 3D do andar '{lvl.Name}' não criada/atualizada");
+                }
             }
 
             return createdViews;

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Compila, testa e instala o plugin Smart Hidro (BahrHidro.Revit) para Autodesk Revit 2024, 2025 e 2026.
+    Compila, testa e instala o plugin Smart Hidro (BahrHidro.Revit) para Autodesk Revit 2025 e 2026 (net8.0; o Revit 2024 roda .NET Framework 4.8 e nao carrega este binario).
 #>
 [CmdletBinding()]
 param()
@@ -62,11 +62,11 @@ try {
         throw "Arquivo manifesto BahrHidro.addin não encontrado em: $addinTemplatePath"
     }
 
-    # 3) Instalar nas versões do Revit encontradas (2024, 2025, 2026)
+    # 3) Instalar nas versões do Revit encontradas (2025, 2026)
     Write-Host "`n[3/3] Copiando DLLs e configurando manifesto BahrHidro.addin..." -ForegroundColor Cyan
     $addinsRoot = Join-Path $env:APPDATA "Autodesk\Revit\Addins"
     $programFilesAutodesk = Join-Path $env:ProgramFiles "Autodesk"
-    $years = @("2024", "2025", "2026")
+    $years = @("2025", "2026")
     $installedYears = @()
 
     foreach ($year in $years) {
@@ -126,7 +126,7 @@ try {
     }
 
     if ($installedYears.Count -eq 0) {
-        Write-Host "[AVISO] Nenhuma pasta do Revit (2024, 2025 ou 2026) foi encontrada em '$addinsRoot' ou '$programFilesAutodesk'." -ForegroundColor Yellow
+        Write-Host "[AVISO] Nenhuma pasta do Revit (2025 ou 2026) foi encontrada em '$addinsRoot' ou '$programFilesAutodesk'." -ForegroundColor Yellow
         exit 1
     }
 

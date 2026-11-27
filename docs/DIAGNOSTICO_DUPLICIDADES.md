@@ -314,3 +314,10 @@ trocar ~40 `IsFinite`, 18 `Clamp`, 16 `ThrowIfNull` etc.; pacote `System.Text.Js
 - **Experimentos** (projetos temporários fora do repositório): perfil do escritório (cópia de `OfficeProfileManager.cs` e
   `OfficeProfileService.cs` em console `net8.0`, `XDG_CONFIG_HOME` isolado) e compilação `net48` do Core (original e atual).
 - Contagens de linhas, métodos e referências foram extraídas mecanicamente; exemplos numéricos vêm da aritmética das linhas citadas.
+
+---
+
+## 7. Status (2026-11-27)
+
+Corrigidos em `docs/auditorias/AUDITORIA_CORRECOES_POS_ZIP.md`: item 1 (perfil do escritório), URL do `GitHubUpdateService` e do
+instalador, `instalar_revit.ps1`, artefatos versionados. Seguem abertos: itens 2 a 5 e 8 da tabela de resumo.
