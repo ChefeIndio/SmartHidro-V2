@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Windows;
 using Autodesk.Revit.DB;
+using BahrHidro.Core.Routing;
 using Autodesk.Revit.DB.Plumbing;
 using Autodesk.Revit.DB.Structure;
 using Autodesk.Revit.UI;
@@ -245,7 +246,10 @@ namespace BahrHidro.Revit
             double diameterFeet = UnitUtils.ConvertToInternalUnits(request.InitialDiameterMm, UnitTypeId.Millimeters);
             double clearanceFeet = (diameterFeet / 2.0) + UnitUtils.ConvertToInternalUnits(0.035, UnitTypeId.Meters);
 
-            var supplyInfo = FindSupplyConnector(doc);
+            bool aguaQuente = string.Equals(request.DisciplineMode, "HotWater", StringComparison.OrdinalIgnoreCase);
+            var supplyInfo = FindSupplyConnector(doc, aguaQuente);
+            if (aguaQuente && !supplyInfo.HasValue)
+                logs.Add("[Água Quente] Nenhum aquecedor/boiler com conector livre foi encontrado: a origem do tronco será criada a 0,80 m do primeiro ramal - ligue-a ao aquecedor depois. (A água quente não usa mais o reservatório/hidrômetro de água fria como origem, o que sobrepunha as duas redes.)");
 
             // Alinha cada ponto ao eixo da parede mais próxima (se existir parede até 85 cm)
             var resolvedTargets = new List<(DetectedRoutingPoint Pt, double WallXFeet, double WallYFeet, XYZ OutDir, bool SnappedToWall)>();
@@ -273,15 +277,47 @@ namespace BahrHidro.Revit
             if (snappedCount > 0)
                 logs.Add($"[Paredes] {snappedCount} ponto(s) alinhado(s) automaticamente ao eixo interno das paredes hidráulicas.");
 
-            double minX = resolvedTargets.Min(p => p.WallXFeet);
-            double maxX = resolvedTargets.Max(p => p.WallXFeet);
-            double minY = resolvedTargets.Min(p => p.WallYFeet);
-            double maxY = resolvedTargets.Max(p => p.WallYFeet);
+            // ---------------------------------------------------------------------------------
+            // Traçado limpo (sem API): planejamento geométrico em BahrHidro.Core.Routing.
+            // Antes: um caminho independente por aparelho até um tronco reto na coordenada MÉDIA, nos eixos globais
+            // X/Y, com "jogos" de 10 cm, origem da água quente = reservatório de água fria e tubos de 2 cm.
+            // Agora: um ramal por parede (uma prumada e um tê por aparelho), tronco acompanhando uma parede,
+            // ligações únicas no tronco, quadro alinhado às paredes e água quente separada da fria.
+            // ---------------------------------------------------------------------------------
+            const double FtParaM = 0.3048;
+            double theta = QuadroOrtogonal.EstimarAngulo(resolvedTargets.Select(r => (r.OutDir.X, r.OutDir.Y, 1.0)));
+            if (Math.Abs(theta) > 0)
+                logs.Add($"[Traçado] Prédio girado {theta * 180.0 / Math.PI:F1}° em relação aos eixos do projeto: tubos alinhados às paredes.");
+            double cosT = Math.Cos(theta), sinT = Math.Sin(theta);
 
-            bool trunkAlongX = (maxX - minX) >= (maxY - minY);
-            double trunkConstCoord = trunkAlongX
-                ? (supplyInfo.HasValue ? supplyInfo.Value.Origin.Y : resolvedTargets.Average(p => p.WallYFeet))
-                : (supplyInfo.HasValue ? supplyInfo.Value.Origin.X : resolvedTargets.Average(p => p.WallXFeet));
+            Ponto2 ParaLocalFt(double xFt, double yFt) => QuadroOrtogonal.ParaLocal(xFt * FtParaM, yFt * FtParaM, theta);
+            XYZ ParaMundoFt(double uM, double vM, double zFt)
+            {
+                var (mx, my) = QuadroOrtogonal.ParaMundo(uM, vM, theta);
+                return new XYZ(mx / FtParaM, my / FtParaM, zFt);
+            }
+
+            var alvosPlano = new List<AlvoRamalAF>();
+            for (int i = 0; i < resolvedTargets.Count; i++)
+            {
+                var r = resolvedTargets[i];
+                Ponto2 lp = ParaLocalFt(r.WallXFeet, r.WallYFeet);
+                double dirU = r.OutDir.X * cosT + r.OutDir.Y * sinT;
+                double dirV = -r.OutDir.X * sinT + r.OutDir.Y * cosT;
+                alvosPlano.Add(new AlvoRamalAF(i.ToString(CultureInfo.InvariantCulture), lp.U, lp.V, dirU, dirV));
+            }
+
+            Ponto2? origemLocal = supplyInfo.HasValue ? ParaLocalFt(supplyInfo.Value.Origin.X, supplyInfo.Value.Origin.Y) : null;
+            var plano = PlanejadorRamaisAguaFria.Planejar(alvosPlano, origemLocal,
+                new OpcoesPlanejamentoAF { OffsetLateralM = aguaQuente ? 0.15 : 0.0 });
+            foreach (var alerta in plano.Alertas) logs.Add("[Planejamento] " + alerta);
+            if (plano.Tronco == null)
+                logs.Add("[Traçado] Um único ramal e nenhuma origem de água encontrada: o tronco não foi criado. Ligue o ramal à origem (reservatório/aquecedor) manualmente.");
+
+            // Água quente: 15 cm lateral (já no planejador) e 15 cm de cota, do lado dos aparelhos, para que as
+            // prumadas de uma rede nunca cruzem as linhas da outra.
+            double separacaoAguaQuenteFeet = UnitUtils.ConvertToInternalUnits(0.15, UnitTypeId.Meters);
+            double zLinha = !aguaQuente ? trunkZ : (request.RouteFromAbove ? trunkZ - separacaoAguaQuenteFeet : trunkZ + separacaoAguaQuenteFeet);
 
             int pipesCreated = 0;
             int fittingsCreated = 0;
@@ -293,58 +329,112 @@ namespace BahrHidro.Revit
                 tx.Start();
 
                 var trunkJunctions = new List<TrunkJunction>();
+                bool troncoAoLongoDeU = plano.Tronco?.AoLongoDeU ?? true;
+                double kTronco = plano.Tronco?.CoordM ?? 0.0;
 
-                foreach (var item in resolvedTargets)
+                // ponto no mundo a partir de (posição ao longo da parede, coordenada da linha) de um ramal
+                XYZ PRamal(RamalPlanejado rp, double along, double coord, double zFt)
+                    => rp.ParedeAoLongoDeU ? ParaMundoFt(along, coord, zFt) : ParaMundoFt(coord, along, zFt);
+
+                int numeroRamal = 0;
+                foreach (var ramal in plano.Ramais)
                 {
-                    var pt = item.Pt;
-                    double wallXFeet = item.WallXFeet;
-                    double wallYFeet = item.WallYFeet;
-                    XYZ dirXY = item.OutDir;
-                    double zPointFeet = UnitUtils.ConvertToInternalUnits(pt.BaseZ + pt.PointHeightMeters, UnitTypeId.Meters);
+                    numeroRamal++;
+                    string rotuloRamal = $"ramal {numeroRamal}";
+                    bool alongX = ramal.ParedeAoLongoDeU ? Math.Abs(cosT) >= 0.7071 : Math.Abs(sinT) >= 0.7071;
 
-                    double dropXFeet = wallXFeet;
-                    double dropYFeet = wallYFeet;
-
-                    if (request.AvoidSteelFrameClashes && (context.SteelObstacles.Count > 0 || context.OpeningObstacles.Count > 0))
+                    // 1) posição final de cada prumada: desvio de steel frame/esquadrias e espaçamento mínimo
+                    var finais = new List<(int Idx, double Along, double AlongOriginal)>();
+                    foreach (var pr in ramal.Prumadas)
                     {
-                        double zLow = Math.Min(zPointFeet, trunkZ);
-                        double zHigh = Math.Max(zPointFeet, trunkZ);
-                        bool wasShifted = FindSafeVerticalDrop(
-                            wallXFeet, wallYFeet, zLow, zHigh, clearanceFeet, trunkAlongX,
-                            context.SteelObstacles, context.OpeningObstacles,
-                            out dropXFeet, out dropYFeet, out string clashReason);
+                        int idxAlvo = int.Parse(pr.AlvoId, CultureInfo.InvariantCulture);
+                        var alvo = resolvedTargets[idxAlvo];
+                        double zAlvoFeet = UnitUtils.ConvertToInternalUnits(alvo.Pt.BaseZ + alvo.Pt.PointHeightMeters, UnitTypeId.Meters);
+                        double alongPrumada = pr.AlongM;
 
-                        if (wasShifted)
+                        if (request.AvoidSteelFrameClashes && (context.SteelObstacles.Count > 0 || context.OpeningObstacles.Count > 0))
                         {
-                            clashesAvoided++;
-                            double shiftCm = Math.Round(UnitUtils.ConvertFromInternalUnits(
-                                Math.Sqrt(Math.Pow(dropXFeet - wallXFeet, 2) + Math.Pow(dropYFeet - wallYFeet, 2)),
-                                UnitTypeId.Centimeters), 1);
-                            logs.Add($"[{clashReason}] '{pt.Name}': prumada deslocada {shiftCm:F1} cm dentro da parede para vão livre.");
+                            XYZ planejado = PRamal(ramal, alongPrumada, ramal.CoordParedeM, zAlvoFeet);
+                            bool deslocou = FindSafeVerticalDrop(
+                                planejado.X, planejado.Y, Math.Min(zAlvoFeet, zLinha), Math.Max(zAlvoFeet, zLinha), clearanceFeet, alongX,
+                                context.SteelObstacles, context.OpeningObstacles, out double seguroX, out double seguroY, out string motivo);
+                            if (deslocou)
+                            {
+                                Ponto2 pSeguro = ParaLocalFt(seguroX, seguroY);
+                                double novoAlong = ramal.ParedeAoLongoDeU ? pSeguro.U : pSeguro.V;
+                                clashesAvoided++;
+                                logs.Add($"[{motivo}] '{alvo.Pt.Name}': prumada deslocada {Math.Abs(novoAlong - alongPrumada) * 100.0:F1} cm ao longo da parede para vão livre.");
+                                alongPrumada = novoAlong;
+                            }
+                        }
+                        finais.Add((idxAlvo, alongPrumada, pr.AlongOriginalM));
+                    }
+
+                    finais = finais.OrderBy(f => f.Along).ToList();
+                    double[] espacadas = PlanejadorRamaisAguaFria.ResolverEspacamento(finais.Select(f => f.Along).ToList(), 0.12);
+                    for (int ix = 0; ix < finais.Count; ix++)
+                        finais[ix] = (finais[ix].Idx, espacadas[ix], finais[ix].AlongOriginal);
+
+                    // 2) ponto de ligação ao tronco (acompanha as prumadas se elas foram deslocadas)
+                    double alongLigacao = ramal.AlongLigacaoM;
+                    if (ramal.Ligacao == LigacaoRamal.DerivacaoPerpendicular)
+                    {
+                        if (finais.Count == 1)
+                        {
+                            if (Math.Abs(ramal.AlongLigacaoM - ramal.Prumadas[0].AlongM) < 1e-6) alongLigacao = finais[0].Along;
+                        }
+                        else
+                        {
+                            double minA = finais.Min(f => f.Along), maxA = finais.Max(f => f.Along);
+                            if (ramal.LadoLigacao > 0 && alongLigacao < maxA + 0.15 - 1e-6) alongLigacao = maxA + 0.15;
+                            if (ramal.LadoLigacao < 0 && alongLigacao > minA - 0.15 + 1e-6) alongLigacao = minA - 0.15;
                         }
                     }
 
-                    XYZ pWallFixture = new XYZ(wallXFeet, wallYFeet, zPointFeet);
-                    XYZ pStub = pWallFixture + dirXY * UnitUtils.ConvertToInternalUnits(0.08, UnitTypeId.Meters);
-                    XYZ pWallDropBottom = new XYZ(dropXFeet, dropYFeet, zPointFeet);
-                    XYZ pWallDropTop = new XYZ(dropXFeet, dropYFeet, trunkZ);
+                    bool cadeiaUnica = finais.Count == 1 && ramal.Ligacao != LigacaoRamal.NoTronco &&
+                        (ramal.Ligacao != LigacaoRamal.DerivacaoPerpendicular || Math.Abs(alongLigacao - finais[0].Along) < 1e-6);
+                    bool temLinha = ramal.Ligacao != LigacaoRamal.NoTronco && !cadeiaUnica;
+                    var junctionsLinha = new List<TrunkJunction>();
 
-                    double rawCoord = trunkAlongX ? pWallDropTop.X : pWallDropTop.Y;
-                    double adjustedCoord = EnsureUniqueTrunkCoord(rawCoord, trunkJunctions.Select(j => j.CoordAlongTrunk).ToList());
-
-                    XYZ pWallTopAdj = trunkAlongX
-                        ? new XYZ(adjustedCoord, pWallDropTop.Y, trunkZ)
-                        : new XYZ(pWallDropTop.X, adjustedCoord, trunkZ);
-
-                    XYZ pTrunk = trunkAlongX
-                        ? new XYZ(adjustedCoord, trunkConstCoord, trunkZ)
-                        : new XYZ(trunkConstCoord, adjustedCoord, trunkZ);
-
-                    var branchPoints = BuildCleanPolyline(new[] { pStub, pWallFixture, pWallDropBottom, pWallDropTop, pWallTopAdj, pTrunk });
-                    var branchPipes = CreatePipeChain(doc, systemTypeId, pipeTypeId, baseLevel.Id, diameterFeet, branchPoints, ref fittingsCreated);
-
-                    if (branchPipes.Count > 0)
+                    // 3) prumada de cada aparelho: so passos ortogonais (um eixo por vez), nunca diagonais
+                    foreach (var (idxP, along, alongOriginal) in finais)
                     {
+                        var item = resolvedTargets[idxP];
+                        var pt = item.Pt;
+                        double zPointFeet = UnitUtils.ConvertToInternalUnits(pt.BaseZ + pt.PointHeightMeters, UnitTypeId.Meters);
+
+                        XYZ pWallFixture = new XYZ(item.WallXFeet, item.WallYFeet, zPointFeet);
+                        XYZ pStub = pWallFixture + item.OutDir * UnitUtils.ConvertToInternalUnits(0.08, UnitTypeId.Meters);
+                        XYZ pNaLinhaDaParede = PRamal(ramal, alongOriginal, ramal.CoordParedeM, zPointFeet);
+                        XYZ pDropBottom = PRamal(ramal, along, ramal.CoordParedeM, zPointFeet);
+                        XYZ pDropTop = PRamal(ramal, along, ramal.CoordParedeM, zLinha);
+                        XYZ pJog = PRamal(ramal, along, ramal.CoordLinhaM, zLinha);
+
+                        // Se a linha do ramal fica do lado do ambiente em relação ao ponto do aparelho, o tubo voltaria sobre
+                        // o próprio stub (retorno de 180°, tubos sobrepostos): nesse caso o stub é dispensado e a prumada
+                        // parte do ponto do aparelho, que é onde está o conector.
+                        XYZ desvioParaLinha = pNaLinhaDaParede - pWallFixture;
+                        bool linhaParaODentro = desvioParaLinha.GetLength() > MinSegmentFeet && desvioParaLinha.DotProduct(item.OutDir) > 0;
+                        var pontosPrumada = linhaParaODentro
+                            ? new List<XYZ> { pWallFixture, pNaLinhaDaParede, pDropBottom, pDropTop, pJog }
+                            : new List<XYZ> { pStub, pWallFixture, pNaLinhaDaParede, pDropBottom, pDropTop, pJog };
+                        XYZ? pFimTronco = null;
+                        if (cadeiaUnica)
+                        {
+                            if (ramal.Ligacao == LigacaoRamal.ProlongamentoAteTronco)
+                                pFimTronco = PRamal(ramal, kTronco, ramal.CoordLinhaM, zLinha);
+                            else if (ramal.Ligacao == LigacaoRamal.DerivacaoPerpendicular)
+                                pFimTronco = PRamal(ramal, alongLigacao, kTronco, zLinha);
+                            if (pFimTronco != null) pontosPrumada.Add(pFimTronco);
+                        }
+
+                        var branchPipes = CreatePipeChain(doc, systemTypeId, pipeTypeId, baseLevel.Id, diameterFeet, BuildCleanPolyline(pontosPrumada), ref fittingsCreated);
+                        if (branchPipes.Count == 0)
+                        {
+                            logs.Add($"[Aviso] '{pt.Name}': trecho curto demais, nenhuma prumada criada.");
+                            continue;
+                        }
+
                         for (int bpIdx = 1; bpIdx < branchPipes.Count; bpIdx++)
                             SetPipeComment(branchPipes[bpIdx], $"BahrHidroAuto|Disc={request.DisciplineMode}");
                         pipesCreated += branchPipes.Count;
@@ -359,7 +449,7 @@ namespace BahrHidro.Revit
                         {
                             double valveZFeet = pisoFeet + UnitUtils.ConvertToInternalUnits(1.10, UnitTypeId.Meters);
                             Pipe? verticalPipe = branchPipes.FirstOrDefault(bp => IsVerticalPipeCoveringZ(bp, valveZFeet));
-                            if (verticalPipe != null && TryInsertValveOnPipe(doc, verticalPipe, new XYZ(dropXFeet, dropYFeet, valveZFeet), baseLevel, preferPressureValve: true, out string valveName))
+                            if (verticalPipe != null && TryInsertValveOnPipe(doc, verticalPipe, new XYZ(pDropBottom.X, pDropBottom.Y, valveZFeet), baseLevel, preferPressureValve: true, out string valveName))
                             {
                                 fittingsCreated++;
                                 logs.Add($"[NBR 5626] Registo de Pressão ('{valveName}') inserido a H = 1,10 m para '{pt.Name}'.");
@@ -376,68 +466,129 @@ namespace BahrHidro.Revit
                             }
                         }
 
-                        Pipe lastBranchPipe = branchPipes[^1];
-                        Connector? trunkEndConn = GetClosestConnector(lastBranchPipe, pTrunk);
-                        trunkJunctions.Add(new TrunkJunction(adjustedCoord, pTrunk, trunkEndConn, false));
-
-                        logs.Add($"Traçado AF: {pt.Name} [{pt.SourceType}] (H = {pt.PointHeightMeters:F2} m | ΣP = {pt.Weight:F2}) → {branchPipes.Count} tubo(s).");
-                    }
-                }
-
-                if (supplyInfo.HasValue)
-                {
-                    XYZ s0 = supplyInfo.Value.Origin;
-                    XYZ s1 = s0 + supplyInfo.Value.OutwardDirXY * UnitUtils.ConvertToInternalUnits(0.20, UnitTypeId.Meters);
-                    XYZ s2 = new XYZ(s1.X, s1.Y, trunkZ);
-                    XYZ sTrunk = trunkAlongX
-                        ? new XYZ(s2.X, trunkConstCoord, trunkZ)
-                        : new XYZ(trunkConstCoord, s2.Y, trunkZ);
-
-                    double supplyCoord = trunkAlongX ? sTrunk.X : sTrunk.Y;
-                    var supplyPoints = BuildCleanPolyline(new[] { s0, s1, s2, sTrunk });
-                    var supplyPipes = CreatePipeChain(doc, systemTypeId, pipeTypeId, baseLevel.Id, diameterFeet, supplyPoints, ref fittingsCreated);
-
-                    if (supplyPipes.Count > 0)
-                    {
-                        pipesCreated += supplyPipes.Count;
-                        totalLengthFeet += supplyPipes.Sum(GetPipeLengthFeet);
-
-                        Connector? sConn = GetClosestConnector(supplyPipes[0], s0);
-                        if (sConn != null && !sConn.IsConnected && !supplyInfo.Value.Connector.IsConnected)
+                        Pipe ultimoTubo = branchPipes[^1];
+                        if (cadeiaUnica)
                         {
-                            try { sConn.ConnectTo(supplyInfo.Value.Connector); } catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
+                            if (pFimTronco != null)
+                            {
+                                double coordNoTronco = ramal.Ligacao == LigacaoRamal.ProlongamentoAteTronco ? ramal.CoordLinhaM : alongLigacao;
+                                trunkJunctions.Add(new TrunkJunction(coordNoTronco, pFimTronco, GetClosestConnector(ultimoTubo, pFimTronco), false));
+                            }
+                        }
+                        else if (temLinha)
+                        {
+                            junctionsLinha.Add(new TrunkJunction(along, pJog, GetClosestConnector(ultimoTubo, pJog), false));
+                        }
+                        else
+                        {
+                            // linha do ramal coincide com o tronco: a prumada liga direto nele
+                            trunkJunctions.Add(new TrunkJunction(along, pJog, GetClosestConnector(ultimoTubo, pJog), false));
                         }
 
-                        Connector? trunkEntryConn = GetClosestConnector(supplyPipes[^1], sTrunk);
-                        trunkJunctions.Add(new TrunkJunction(supplyCoord, sTrunk, trunkEntryConn, true));
-                        logs.Insert(0, $"Alimentação conectada em '{supplyInfo.Value.Name}'.");
+                        logs.Add($"Traçado AF: {pt.Name} [{pt.SourceType}] (H = {pt.PointHeightMeters:F2} m | ΣP = {pt.Weight:F2}) → {branchPipes.Count} tubo(s) no {rotuloRamal}.");
+                    }
+
+                    // 4) linha do ramal (um tê por prumada) e ligação ao tronco
+                    if (temLinha)
+                    {
+                        XYZ? pNoTronco = null;
+                        if (ramal.Ligacao == LigacaoRamal.DerivacaoPerpendicular)
+                        {
+                            XYZ pAtt = PRamal(ramal, alongLigacao, ramal.CoordLinhaM, zLinha);
+                            XYZ pFimLigacao = PRamal(ramal, alongLigacao, kTronco, zLinha);
+                            pNoTronco = pFimLigacao;
+                            var subida = CreatePipeChain(doc, systemTypeId, pipeTypeId, baseLevel.Id, diameterFeet, BuildCleanPolyline(new List<XYZ> { pAtt, pFimLigacao }), ref fittingsCreated);
+                            if (subida.Count > 0)
+                            {
+                                pipesCreated += subida.Count;
+                                totalLengthFeet += subida.Sum(GetPipeLengthFeet);
+                                junctionsLinha.Add(new TrunkJunction(alongLigacao, pAtt, GetClosestConnector(subida[0], pAtt), false));
+                                trunkJunctions.Add(new TrunkJunction(alongLigacao, pFimLigacao, GetClosestConnector(subida[^1], pFimLigacao), false));
+                            }
+                        }
+                        else if (ramal.Ligacao == LigacaoRamal.ProlongamentoAteTronco)
+                        {
+                            pNoTronco = PRamal(ramal, kTronco, ramal.CoordLinhaM, zLinha);
+                            junctionsLinha.Add(new TrunkJunction(kTronco, pNoTronco, null, false)); // a própria linha termina no tronco
+                        }
+
+                        var linha = ConnectTrunkSegments(doc, systemTypeId, pipeTypeId, baseLevel.Id, diameterFeet, junctionsLinha, ref pipesCreated, ref fittingsCreated, ref totalLengthFeet);
+
+                        if (ramal.Ligacao == LigacaoRamal.ProlongamentoAteTronco && pNoTronco != null && linha.Count > 0)
+                        {
+                            XYZ alvoTronco = pNoTronco;
+                            Connector? conectorFim = linha.Select(sg => GetClosestConnector(sg, alvoTronco))
+                                .FirstOrDefault(cn => cn != null && cn.Origin.DistanceTo(alvoTronco) <= ConnectorToleranceFeet);
+                            trunkJunctions.Add(new TrunkJunction(ramal.CoordLinhaM, alvoTronco, conectorFim, false));
+                        }
+
+                        logs.Add($"[Ramal] {rotuloRamal}: {finais.Count} prumada(s) em linha única com tê por aparelho ({linha.Count} trecho(s) de linha).");
                     }
                 }
-                else if (trunkJunctions.Count > 0)
+
+                // 5) origem e tronco
+                if (plano.Tronco != null)
                 {
-                    var orderedPreview = trunkJunctions.OrderBy(j => j.CoordAlongTrunk).ToList();
-                    double firstCoord = orderedPreview[0].CoordAlongTrunk - UnitUtils.ConvertToInternalUnits(0.80, UnitTypeId.Meters);
-                    XYZ pSupplyStart = trunkAlongX
-                        ? new XYZ(firstCoord, trunkConstCoord, trunkZ)
-                        : new XYZ(trunkConstCoord, firstCoord, trunkZ);
-
-                    trunkJunctions.Add(new TrunkJunction(firstCoord, pSupplyStart, null, true));
-                    logs.Insert(0, "Origem da linha tronco criada a 0,80 m do primeiro ramal.");
-                }
-
-                var createdTrunkSegments = ConnectTrunkSegments(doc, systemTypeId, pipeTypeId, baseLevel.Id, diameterFeet, trunkJunctions, ref pipesCreated, ref fittingsCreated, ref totalLengthFeet);
-
-                // Inserção automática de Registo de Gaveta no início da distribuição do núcleo/pavimento
-                if (request.InsertValvesAutomatically && createdTrunkSegments.Count > 0)
-                {
-                    Pipe firstTrunk = createdTrunkSegments[0];
-                    if (firstTrunk.Location is LocationCurve tlc && tlc.Curve.Length >= UnitUtils.ConvertToInternalUnits(0.30, UnitTypeId.Meters))
+                    if (supplyInfo.HasValue)
                     {
-                        XYZ gatePos = tlc.Curve.Evaluate(0.25, normalized: true);
-                        if (TryInsertValveOnPipe(doc, firstTrunk, gatePos, baseLevel, preferPressureValve: false, out string gateName))
+                        XYZ s0 = supplyInfo.Value.Origin;
+                        XYZ s1 = s0 + supplyInfo.Value.OutwardDirXY * UnitUtils.ConvertToInternalUnits(0.20, UnitTypeId.Meters);
+                        XYZ s2 = new XYZ(s1.X, s1.Y, zLinha);
+                        Ponto2 s2Local = ParaLocalFt(s2.X, s2.Y);
+
+                        // entrada única no tronco: se coincidir com outra ligação, desloca (um único jogo, só neste caso raro)
+                        double alongOrigem = troncoAoLongoDeU ? s2Local.U : s2Local.V;
+                        double passoM = 0.15, jogM = 0.0;
+                        for (int tent = 0; tent < 20 && trunkJunctions.Any(j => Math.Abs(j.CoordAlongTrunk - (alongOrigem + jogM)) < passoM * 0.8); tent++)
+                            jogM += passoM;
+                        double alongFinalOrigem = alongOrigem + jogM;
+
+                        XYZ s2b = s2;
+                        if (jogM > 0)
+                            s2b = troncoAoLongoDeU ? ParaMundoFt(s2Local.U + jogM, s2Local.V, zLinha) : ParaMundoFt(s2Local.U, s2Local.V + jogM, zLinha);
+
+                        XYZ sTrunk = troncoAoLongoDeU ? ParaMundoFt(alongFinalOrigem, kTronco, zLinha) : ParaMundoFt(kTronco, alongFinalOrigem, zLinha);
+                        var supplyPoints = BuildCleanPolyline(new List<XYZ> { s0, s1, s2, s2b, sTrunk });
+                        var supplyPipes = CreatePipeChain(doc, systemTypeId, pipeTypeId, baseLevel.Id, diameterFeet, supplyPoints, ref fittingsCreated);
+
+                        if (supplyPipes.Count > 0)
                         {
-                            fittingsCreated++;
-                            logs.Add($"[NBR 5626] Registo de Gaveta de manutenção ('{gateName}') inserido na linha de distribuição.");
+                            pipesCreated += supplyPipes.Count;
+                            totalLengthFeet += supplyPipes.Sum(GetPipeLengthFeet);
+
+                            Connector? sConn = GetClosestConnector(supplyPipes[0], s0);
+                            if (sConn != null && !sConn.IsConnected && !supplyInfo.Value.Connector.IsConnected)
+                            {
+                                try { sConn.ConnectTo(supplyInfo.Value.Connector); } catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
+                            }
+
+                            Connector? trunkEntryConn = GetClosestConnector(supplyPipes[^1], sTrunk);
+                            trunkJunctions.Add(new TrunkJunction(alongFinalOrigem, sTrunk, trunkEntryConn, true));
+                            logs.Insert(0, $"Alimentação conectada em '{supplyInfo.Value.Name}'.");
+                        }
+                    }
+                    else if (trunkJunctions.Count > 0)
+                    {
+                        double primeiraCoord = trunkJunctions.Min(j => j.CoordAlongTrunk) - 0.80;
+                        XYZ pSupplyStart = troncoAoLongoDeU ? ParaMundoFt(primeiraCoord, kTronco, zLinha) : ParaMundoFt(kTronco, primeiraCoord, zLinha);
+                        trunkJunctions.Add(new TrunkJunction(primeiraCoord, pSupplyStart, null, true));
+                        logs.Insert(0, "Origem da linha tronco criada a 0,80 m do primeiro ramal.");
+                    }
+
+                    var createdTrunkSegments = ConnectTrunkSegments(doc, systemTypeId, pipeTypeId, baseLevel.Id, diameterFeet, trunkJunctions, ref pipesCreated, ref fittingsCreated, ref totalLengthFeet);
+
+                    // Inserção automática de Registo de Gaveta no início da distribuição do núcleo/pavimento
+                    if (request.InsertValvesAutomatically && createdTrunkSegments.Count > 0)
+                    {
+                        Pipe firstTrunk = createdTrunkSegments[0];
+                        if (firstTrunk.Location is LocationCurve tlc && tlc.Curve.Length >= UnitUtils.ConvertToInternalUnits(0.30, UnitTypeId.Meters))
+                        {
+                            XYZ gatePos = tlc.Curve.Evaluate(0.25, normalized: true);
+                            if (TryInsertValveOnPipe(doc, firstTrunk, gatePos, baseLevel, preferPressureValve: false, out string gateName))
+                            {
+                                fittingsCreated++;
+                                logs.Add($"[NBR 5626] Registo de Gaveta de manutenção ('{gateName}') inserido na linha de distribuição.");
+                            }
                         }
                     }
                 }
@@ -447,7 +598,7 @@ namespace BahrHidro.Revit
 
             double totalLengthMeters = Math.Round(UnitUtils.ConvertFromInternalUnits(totalLengthFeet, UnitTypeId.Meters), 2);
             string planoLabel = request.RouteFromAbove ? "Por Cima (Entreforro)" : "Por Baixo (Piso)";
-            string summary = $"Água Fria 3D ({planoLabel}): {activePoints.Count} ponto(s), {pipesCreated} tubo(s) ({totalLengthMeters:F2} m), {fittingsCreated} conexão(ões) e {clashesAvoided} desvio(s) de estrutura/esquadrias.";
+            string summary = $"Água Fria 3D ({planoLabel}): {activePoints.Count} ponto(s) em {plano.Ramais.Count} ramal(is) por parede, {pipesCreated} tubo(s) ({totalLengthMeters:F2} m), {fittingsCreated} conexão(ões) e {clashesAvoided} desvio(s) de estrutura/esquadrias.";
 
             return new RevitAutoRoutingResult(activePoints.Count, pipesCreated, fittingsCreated, clashesAvoided, totalLengthMeters, summary, logs);
         }
@@ -2114,7 +2265,13 @@ namespace BahrHidro.Revit
                 if (clean.Count == 0 || clean[^1].DistanceTo(pt) >= MinSegmentFeet)
                     clean.Add(pt);
             }
-            return clean;
+
+            // Pontos colineares viram um único tubo. Antes cada um gerava um tubo e um "joelho" de 180° que o
+            // Revit não consegue criar (conexão perdida, tubos soltos).
+            var semColineares = BahrHidro.Core.Routing.GeometriaPolilinha.RemoverColineares(
+                clean.Select(p => new BahrHidro.Core.Detailing.Vetor3(p.X, p.Y, p.Z)).ToList(),
+                removerRetornos: true);
+            return semColineares.Select(v => new XYZ(v.X, v.Y, v.Z)).ToList();
         }
 
         private static double EnsureUniqueTrunkCoord(double desiredCoord, List<double> existingCoords)
@@ -2147,7 +2304,7 @@ namespace BahrHidro.Revit
             return fallbackPiping;
         }
 
-        private static (string Name, Connector Connector, XYZ Origin, XYZ OutwardDirXY)? FindSupplyConnector(Document doc)
+        private static (string Name, Connector Connector, XYZ Origin, XYZ OutwardDirXY)? FindSupplyConnector(Document doc, bool aguaQuente = false)
         {
             var equipment = new FilteredElementCollector(doc)
                 .OfCategory(BuiltInCategory.OST_MechanicalEquipment)
@@ -2164,9 +2321,13 @@ namespace BahrHidro.Revit
             foreach (var fi in equipment.Concat(fixtures))
             {
                 string fullName = RemoverAcentos($"{fi.Symbol?.FamilyName} {fi.Name}").ToLowerInvariant();
-                if (!fullName.Contains("reservat") && !fullName.Contains("caixa") &&
-                    !fullName.Contains("tank") && !fullName.Contains("cisterna") &&
-                    !fullName.Contains("hidrometro") && !fullName.Contains("meter"))
+                // Água quente parte de aquecedor/boiler; água fria, de reservatório/hidrômetro. Antes as duas usavam o
+                // mesmo conector de água fria, e as redes nasciam sobrepostas.
+                bool ehAquecedor = fullName.Contains("aquecedor") || fullName.Contains("boiler") || fullName.Contains("caldeira") ||
+                                   fullName.Contains("acumulador") || fullName.Contains("heater") || fullName.Contains("termico");
+                bool ehOrigemFria = fullName.Contains("reservat") || fullName.Contains("caixa") || fullName.Contains("tank") ||
+                                    fullName.Contains("cisterna") || fullName.Contains("hidrometro") || fullName.Contains("meter");
+                if (aguaQuente ? !ehAquecedor : (!ehOrigemFria || ehAquecedor))
                     continue;
 
                 ConnectorSet? conns = fi.MEPModel?.ConnectorManager?.Connectors;
@@ -2174,7 +2335,7 @@ namespace BahrHidro.Revit
 
                 foreach (Connector c in conns)
                 {
-                    if (c.Domain == Domain.DomainPiping && !c.IsConnected)
+                    if (c.Domain == Domain.DomainPiping && !c.IsConnected && (!aguaQuente || ConectorEhAguaQuente(c)))
                     {
                         XYZ dir = c.CoordinateSystem.BasisZ;
                         XYZ dirXY = new XYZ(dir.X, dir.Y, 0);
@@ -2184,6 +2345,12 @@ namespace BahrHidro.Revit
                 }
             }
             return null;
+        }
+
+        private static bool ConectorEhAguaQuente(Connector c)
+        {
+            try { return c.PipeSystemType == PipeSystemType.DomesticHotWater; }
+            catch (Autodesk.Revit.Exceptions.InvalidOperationException) { return false; }
         }
 
         private static Connector? GetClosestConnector(Pipe pipe, XYZ targetPoint)
