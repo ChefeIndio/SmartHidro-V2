@@ -251,6 +251,24 @@ namespace BahrHidro.Revit
             if (aguaQuente && !supplyInfo.HasValue)
                 logs.Add("[Água Quente] Nenhum aquecedor/boiler com conector livre foi encontrado: a origem do tronco será criada a 0,80 m do primeiro ramal - ligue-a ao aquecedor depois. (A água quente não usa mais o reservatório/hidrômetro de água fria como origem, o que sobrepunha as duas redes.)");
 
+            // Motor novo (3 camadas): Extrator -> Cérebro (Core, testado) -> Construtor fino. Se falhar por erro do Revit,
+            // a transação é desfeita e o motor anterior (abaixo) assume, com aviso no log.
+            if (request.UsarMotorCore)
+            {
+                try
+                {
+                    var viaCore = TentarTracadoPeloCore(doc, request, activePoints, baseLevel, pisosM[0], aguaQuente, supplyInfo,
+                        pipeTypeId, systemTypeId, diameterFeet, context, logs);
+                    if (viaCore != null) return viaCore;
+                }
+                catch (InvalidOperationException) { throw; }   // erros de validação para o usuário (ex.: sem joelho/tê no tipo de tubo)
+                catch (System.Exception ex)
+                {
+                    RelatorioOperacao.Registrar(ex, "Motor de traçado (Core) falhou; usado o motor anterior");
+                    logs.Add($"[Motor] O motor novo falhou ({ex.Message}); foi usado o motor anterior.");
+                }
+            }
+
             // Alinha cada ponto ao eixo da parede mais próxima (se existir parede até 85 cm)
             var resolvedTargets = new List<(DetectedRoutingPoint Pt, double WallXFeet, double WallYFeet, XYZ OutDir, bool SnappedToWall)>();
             foreach (var pt in activePoints)
@@ -688,6 +706,257 @@ namespace BahrHidro.Revit
         }
 
         // =====================================================================
+        // 1b. ÁGUA FRIA/QUENTE PELO MOTOR NOVO (Extrator -> Core -> Construtor)
+        // =====================================================================
+        /// <summary>Retorna null quando o Core não gerou nenhum trecho (o motor anterior assume).</summary>
+        private static RevitAutoRoutingResult? TentarTracadoPeloCore(
+            Document doc, RevitAutoRoutingRequest request, List<DetectedRoutingPoint> pontos, Level baseLevel, double pisoM,
+            bool aguaQuente, (string Name, Connector Connector, XYZ Origin, XYZ OutwardDirXY)? supply,
+            ElementId pipeTypeId, ElementId systemTypeId, double diameterFeet, RoutingSpatialContext contextoUsuario, List<string> logs)
+        {
+            const double FtParaM = 0.3048;
+            var contexto = request.AvoidSteelFrameClashes ? contextoUsuario : BuildArchitecturalAndSteelContext(doc);
+
+            (string, double, double, double, double, double)? origem = supply is { } sp
+                ? (sp.Name, sp.Origin.X, sp.Origin.Y, sp.Origin.Z, sp.OutwardDirXY.X, sp.OutwardDirXY.Y)
+                : null;
+
+            var cena = ExtratorCenaRevit.Extrair(contexto, pontos, pisoM, request.InitialDiameterMm, origem, request.AvoidSteelFrameClashes, out var idParaPonto);
+
+            const double SeparacaoAguaQuenteM = 0.15;
+            var opcoes = new OpcoesTracadoAF
+            {
+                Cotas = new OpcoesCotas { Modo = ModoPlanoRamal.AlturaFixa, AlturaRamalM = Math.Max(request.TrunkOffsetMeters, 0.10) },
+                Sistema = aguaQuente ? "Água Quente" : "Água Fria",
+                DiametroMm = request.InitialDiameterMm,
+                OffsetLateralM = aguaQuente ? SeparacaoAguaQuenteM : 0.0,
+                OffsetCotaM = aguaQuente ? (request.RouteFromAbove ? -SeparacaoAguaQuenteM : SeparacaoAguaQuenteM) : 0.0
+            };
+
+            var plano = GeradorTracadoAguaFria.Gerar(cena, opcoes);
+            foreach (var alerta in plano.Alertas) logs.Add("[Planejamento] " + alerta);
+            if (plano.Segmentos.Count == 0)
+            {
+                logs.Add("[Motor] O motor novo não gerou trechos; usado o motor anterior.");
+                return null;
+            }
+            if (supply.HasValue)
+                logs.Add($"[Origem] '{supply.Value.Name}' ({(aguaQuente ? "aquecedor" : "reservatório/hidrômetro")}).");
+
+            double pisoFeet = UnitUtils.ConvertToInternalUnits(pisoM, UnitTypeId.Meters);
+            XYZ Pt(Ponto3 p) => new XYZ(p.X / FtParaM, p.Y / FtParaM, p.Z / FtParaM);
+            int tubos = 0, conexoes = 0, tes = 0;
+            double comprimentoM = 0;
+
+            using (Transaction tx = SmartHidroTransacoes.Criar(doc, "Smart Hidro - Traçado Água 3D (motor Core)"))
+            {
+                tx.Start();
+
+                GarantirConexoesPossiveis(doc, ref pipeTypeId, systemTypeId, baseLevel.Id, diameterFeet, request);
+
+                var obra = ConstrutorRedeRevit.Construir(doc, plano, systemTypeId, pipeTypeId, baseLevel.Id, (seg, idx, tubo) =>
+                {
+                    if (seg.AparelhoId != null && idx == 0 && idParaPonto.TryGetValue(seg.AparelhoId, out var pt))
+                        return $"BahrHidro|{pt.Name}|{pt.Weight.ToString("F2", CultureInfo.InvariantCulture)}|H={pt.PointHeightMeters.ToString("F2", CultureInfo.InvariantCulture)}m|Disc={request.DisciplineMode}";
+                    return seg.AparelhoId != null ? $"BahrHidroAuto|Disc={request.DisciplineMode}" : FormatBahrHidroComment(tubo);
+                });
+                tubos = obra.Tubos.Count; conexoes = obra.Conexoes; tes = obra.Tes;
+                comprimentoM = UnitUtils.ConvertFromInternalUnits(obra.ComprimentoFeet, UnitTypeId.Meters);
+
+                // aparelhos sem trecho (já estão sobre o tubo): avisa, porque a identidade do ponto fica sem tubo
+                var comTrecho = plano.Segmentos.Where(sg => sg.AparelhoId != null).Select(sg => sg.AparelhoId!).ToHashSet();
+                foreach (var kv in idParaPonto.Where(kv => !comTrecho.Contains(kv.Key)))
+                    logs.Add($"[Aviso] '{kv.Value.Name}': sem trecho próprio de ligação (o aparelho cai direto sobre a rede); confira a conexão.");
+
+                // ligação real aos conectores: aparelhos e origem
+                for (int s = 0; s < plano.Segmentos.Count; s++)
+                {
+                    var seg = plano.Segmentos[s];
+                    var lista = obra.PorSegmento[s];
+                    if (lista.Count == 0) continue;
+                    XYZ inicio = Pt(seg.Pontos[0]);
+
+                    if (seg.AparelhoId != null && idParaPonto.TryGetValue(seg.AparelhoId, out var ponto) &&
+                        ponto.HostElementId.HasValue && doc.GetElement(new ElementId(ponto.HostElementId.Value)) is FamilyInstance fi)
+                    {
+                        Connector? alvo = aguaQuente ? ConectorQuenteDoAparelho(fi) : FindColdWaterConnector(fi);
+                        Connector? ponta = GetClosestConnector(lista[0], inicio);
+                        LigarPontaAoConectorSeProximo(ponta, alvo, $"aparelho '{ponto.Name}'");
+                    }
+                    else if (seg.AparelhoId == null && supply.HasValue && s == 0 && seg.Rotulo.EndsWith("alimentação", StringComparison.Ordinal))
+                    {
+                        Connector? ponta = GetClosestConnector(lista[0], supply.Value.Origin);
+                        LigarPontaAoConectorSeProximo(ponta, supply.Value.Connector, $"origem '{supply.Value.Name}'");
+                        logs.Insert(0, $"Alimentação conectada em '{supply.Value.Name}'.");
+                    }
+                }
+
+                // registros: pressão na descida do chuveiro (1,10 m) e gaveta junto à origem
+                if (request.InsertValvesAutomatically)
+                {
+                    double valveZFeet = pisoFeet + UnitUtils.ConvertToInternalUnits(1.10, UnitTypeId.Meters);
+                    for (int s = 0; s < plano.Segmentos.Count; s++)
+                    {
+                        var seg = plano.Segmentos[s];
+                        if (seg.AparelhoId == null || !idParaPonto.TryGetValue(seg.AparelhoId, out var ponto)) continue;
+                        bool chuveiro = ponto.FixtureCategory.Contains("Chuveiro", StringComparison.OrdinalIgnoreCase) || ponto.FixtureCategory.Contains("Ducha", StringComparison.OrdinalIgnoreCase);
+                        if (!chuveiro) continue;
+                        Pipe? vertical = obra.PorSegmento[s].FirstOrDefault(tb => tb.IsValidObject && IsVerticalPipeCoveringZ(tb, valveZFeet));
+                        if (vertical?.Location is LocationCurve vlc &&
+                            TryInsertValveOnPipe(doc, vertical, new XYZ(vlc.Curve.GetEndPoint(0).X, vlc.Curve.GetEndPoint(0).Y, valveZFeet), baseLevel, preferPressureValve: true, out string nomeValvula))
+                        {
+                            conexoes++;
+                            logs.Add($"[NBR 5626] Registo de Pressão ('{nomeValvula}') inserido a H = 1,10 m para '{ponto.Name}'.");
+                        }
+                    }
+
+                    var raiz = plano.Segmentos[0].Pontos[^1];
+                    XYZ raizFt = Pt(raiz);
+                    Pipe? primeiro = obra.Tubos
+                        .Where(tb => tb.IsValidObject && tb.Location is LocationCurve lc2 && lc2.Curve.Length >= UnitUtils.ConvertToInternalUnits(0.30, UnitTypeId.Meters)
+                                     && Math.Abs(lc2.Curve.GetEndPoint(0).Z - lc2.Curve.GetEndPoint(1).Z) < 1e-3)
+                        .OrderBy(tb => Math.Min(((LocationCurve)tb.Location).Curve.GetEndPoint(0).DistanceTo(raizFt), ((LocationCurve)tb.Location).Curve.GetEndPoint(1).DistanceTo(raizFt)))
+                        .FirstOrDefault();
+                    if (primeiro?.Location is LocationCurve plc &&
+                        TryInsertValveOnPipe(doc, primeiro, plc.Curve.Evaluate(0.25, normalized: true), baseLevel, preferPressureValve: false, out string nomeGaveta))
+                    {
+                        conexoes++;
+                        logs.Add($"[NBR 5626] Registo de Gaveta de manutenção ('{nomeGaveta}') inserido na linha de distribuição.");
+                    }
+                }
+
+                var vivos = obra.Tubos.Where(tb => tb.IsValidObject).ToList();
+                var pendencias = PipeFittingAutoConnector.ListarProblemasDeConexao(vivos);
+                foreach (var pendencia in pendencias) RelatorioOperacao.RegistrarAviso(pendencia.Motivo, pendencia.Id);
+                if (pendencias.Count > 0)
+                    logs.Add($"[Conexões] {pendencias.Count} ponto(s) do traçado ficaram sem joelho/tê. Os ids estão no relatório da operação; verifique as Preferências de Roteamento do tipo de tubo.");
+
+                tx.Commit();
+            }
+
+            string planoLabel = request.RouteFromAbove ? "Por Cima (Entreforro)" : "Por Baixo (Piso)";
+            string summary = $"{(aguaQuente ? "Água Quente" : "Água Fria")} 3D ({planoLabel}, motor Core): {pontos.Count} ponto(s), {tubos} tubo(s) ({comprimentoM:F2} m), " +
+                             $"{tes} tê(s), {conexoes} conexão(ões). Rede em árvore: trechos já traçados são reaproveitados, sem tubos paralelos.";
+            return new RevitAutoRoutingResult(pontos.Count, tubos, conexoes, 0, Math.Round(comprimentoM, 2), summary, logs);
+        }
+
+        /// <summary>Teste prévio: o Revit cria joelho e tê para este tipo e diâmetro? Tenta outros tipos prontos antes de desistir.</summary>
+        private static void GarantirConexoesPossiveis(Document doc, ref ElementId pipeTypeId, ElementId systemTypeId, ElementId levelId, double diameterFeet, RevitAutoRoutingRequest request)
+        {
+            var teste = PipeFittingAutoConnector.VerificarConexoes(doc, pipeTypeId, systemTypeId, levelId, diameterFeet);
+            if (!teste.Ok)
+            {
+                foreach (var alt in PipeRoutingProfileService.ListarPipeTypesProntos(doc))
+                {
+                    if (alt.Id == pipeTypeId) continue;
+                    var t = PipeFittingAutoConnector.VerificarConexoes(doc, alt.Id, systemTypeId, levelId, diameterFeet);
+                    if (t.Ok) { pipeTypeId = alt.Id; teste = t; break; }
+                }
+            }
+            if (!teste.Ok)
+                throw new InvalidOperationException(
+                    $"O Revit não conseguiu criar joelho/tê para o tipo de tubo '{doc.GetElement(pipeTypeId)?.Name}' (Ø {request.InitialDiameterMm:F0} mm): {teste.Detalhe}\n\n" +
+                    "Sem essas peças o traçado ficaria com tubos soltos ou em canto vivo, por isso nada foi criado.\n" +
+                    "Confira, nas Preferências de Roteamento do tipo de tubo, se há joelho e tê/derivação cadastrados para esse diâmetro " +
+                    "e se as famílias correspondentes estão carregadas no projeto.");
+        }
+
+        private static Connector? ConectorQuenteDoAparelho(FamilyInstance fi)
+        {
+            ConnectorSet? conns = fi.MEPModel?.ConnectorManager?.Connectors;
+            if (conns == null) return null;
+            foreach (Connector c in conns)
+                if (c.Domain == Domain.DomainPiping && ConectorEhAguaQuente(c)) return c;
+            return null;
+        }
+
+        /// <summary>Só liga quando as pontas estão a menos de 5 cm: ConnectTo entre conectores distantes deixaria a ligação lógica sem a física.</summary>
+        private static void LigarPontaAoConectorSeProximo(Connector? ponta, Connector? alvo, string contexto)
+        {
+            if (ponta == null || alvo == null || ponta.IsConnected || alvo.IsConnected) return;
+            if (ponta.Origin.DistanceTo(alvo.Origin) > UnitUtils.ConvertToInternalUnits(0.05, UnitTypeId.Meters))
+            {
+                RelatorioOperacao.RegistrarAviso($"Ligação ao {contexto} não feita: a ponta do tubo está a {UnitUtils.ConvertFromInternalUnits(ponta.Origin.DistanceTo(alvo.Origin), UnitTypeId.Centimeters):F1} cm do conector.");
+                return;
+            }
+            try { ponta.ConnectTo(alvo); } catch (System.Exception ex) { RelatorioOperacao.Registrar(ex, $"Ligação ao {contexto}"); }
+        }
+
+        /// <summary>Esgoto pelo motor novo (Extrator -> Core NBR 8160 -> Construtor). Null = Core não gerou trechos.</summary>
+        private static RevitAutoRoutingResult? TentarEsgotoPeloCore(
+            Document doc, RevitAutoRoutingRequest request, List<DetectedRoutingPoint> pontos, Level baseLevel,
+            ElementId pipeTypeId, ElementId systemTypeId, RoutingSpatialContext contexto, List<string> logs)
+        {
+            const double FtParaM = 0.3048;
+            double pisoM = UnitUtils.ConvertFromInternalUnits(baseLevel.Elevation, UnitTypeId.Meters);
+            if (pontos.Count > 0) pisoM = pontos.Min(p => p.BaseZ);
+
+            var cena = ExtratorCenaRevit.Extrair(contexto, pontos, pisoM, 50, null, request.AvoidSteelFrameClashes, out var idParaPonto);
+            var plano = GeradorTracadoEsgoto.Gerar(cena, new OpcoesTracadoEsgoto());
+            foreach (var alerta in plano.Alertas) logs.Add("[Planejamento] " + alerta);
+            if (plano.Segmentos.Count == 0)
+            {
+                logs.Add("[Motor] O motor novo de esgoto não gerou trechos; usado o motor anterior.");
+                return null;
+            }
+
+            XYZ Pt(Ponto3 p) => new XYZ(p.X / FtParaM, p.Y / FtParaM, p.Z / FtParaM);
+            var simbolo = FindSiphonedBoxFamilySymbol(doc);
+            int tubos, conexoes, tes, caixasColocadas = 0;
+            double comprimentoM;
+
+            using (Transaction tx = SmartHidroTransacoes.Criar(doc, "Smart Hidro - Esgoto 3D (motor Core, NBR 8160)"))
+            {
+                tx.Start();
+                if (simbolo != null && !simbolo.IsActive) simbolo.Activate();
+                GarantirConexoesPossiveis(doc, ref pipeTypeId, systemTypeId, baseLevel.Id, UnitUtils.ConvertToInternalUnits(100.0, UnitTypeId.Millimeters), request);
+
+                var obra = ConstrutorRedeRevit.Construir(doc, plano, systemTypeId, pipeTypeId, baseLevel.Id, (seg, idx, tubo) =>
+                    seg.AparelhoId != null && idx == 0 && idParaPonto.TryGetValue(seg.AparelhoId, out var pt)
+                        ? $"BahrHidro|{pt.Name}|{pt.Weight.ToString("F2", CultureInfo.InvariantCulture)}|H={pt.PointHeightMeters.ToString("F2", CultureInfo.InvariantCulture)}m|Disc={request.DisciplineMode}"
+                        : $"BahrHidroAuto|{seg.Rotulo}|DN{seg.DiametroMm:F0}|i={seg.CaimentoPercent:F1}%|Disc={request.DisciplineMode}");
+                tubos = obra.Tubos.Count; conexoes = obra.Conexoes; tes = obra.Tes;
+                comprimentoM = UnitUtils.ConvertFromInternalUnits(obra.ComprimentoFeet, UnitTypeId.Meters);
+
+                // caixas sifonadas: família no piso, ligada aos tubos que chegam/saem (só se as pontas coincidem)
+                foreach (var cx in plano.CaixasSifonadas)
+                {
+                    if (simbolo == null)
+                    {
+                        RelatorioOperacao.RegistrarAviso($"Caixa sifonada {cx.Id}: nenhuma família de caixa sifonada no projeto; carregue-a e insira no ponto indicado (o ramal termina na cota da entrada).");
+                        continue;
+                    }
+                    try
+                    {
+                        var inst = doc.Create.NewFamilyInstance(Pt(cx.Topo), simbolo, baseLevel, StructuralType.NonStructural);
+                        doc.Regenerate();
+                        var (entradas, saida) = ConectoresDaCaixaSifonada(inst);
+                        caixasColocadas++;
+                        if (saida == null) { logs.Add($"[Aviso] A família '{simbolo.FamilyName}' não tem conectores identificáveis: {cx.Id} sem ligação."); continue; }
+                        var tubosVivos = obra.Tubos.Where(tb => tb.IsValidObject).ToList();
+                        foreach (var alvo in entradas.Append(saida))
+                        {
+                            var pipe = tubosVivos.OrderBy(tb => GetClosestConnector(tb, alvo.Origin)?.Origin.DistanceTo(alvo.Origin) ?? double.MaxValue).FirstOrDefault();
+                            if (pipe != null) LigarPontaAoConectorSeProximo(GetClosestConnector(pipe, alvo.Origin), alvo, $"caixa sifonada {cx.Id}");
+                        }
+                    }
+                    catch (System.Exception ex) { RelatorioOperacao.Registrar(ex, $"Caixa sifonada {cx.Id}"); }
+                }
+
+                var vivos = obra.Tubos.Where(tb => tb.IsValidObject).ToList();
+                var pendencias = PipeFittingAutoConnector.ListarProblemasDeConexao(vivos);
+                foreach (var pendencia in pendencias) RelatorioOperacao.RegistrarAviso(pendencia.Motivo, pendencia.Id);
+                if (pendencias.Count > 0)
+                    logs.Add($"[Conexões] {pendencias.Count} ponto(s) do traçado ficaram sem conexão. Ids no relatório da operação; verifique as Preferências de Roteamento (joelho 45°/tê/Y).");
+                tx.Commit();
+            }
+
+            string summary = $"Esgoto 3D (motor Core, NBR 8160): {pontos.Count} ponto(s), {tubos} tubo(s) ({comprimentoM:F2} m), {plano.CaixasSifonadas.Count} caixa(s) sifonada(s) ({caixasColocadas} inserida(s)), " +
+                             $"{tes} junção(ões), {conexoes} conexão(ões). Caimento contínuo até o coletor.";
+            return new RevitAutoRoutingResult(pontos.Count, tubos, conexoes, 0, Math.Round(comprimentoM, 2), summary, logs);
+        }
+
+        // =====================================================================
         // 2. ESGOTO SANITÁRIO 3D COM CAIXA SIFONADA E DIMENSIONAMENTO POR UHC
         // =====================================================================
         private static RevitAutoRoutingResult ExecuteSanitarySewerRouting(Document doc, RevitAutoRoutingRequest request)
@@ -715,6 +984,21 @@ namespace BahrHidro.Revit
             var context = request.AvoidSteelFrameClashes
                 ? BuildArchitecturalAndSteelContext(doc)
                 : new RoutingSpatialContext(new List<WorldBox>(), new List<WorldBox>(), new List<WallAxisSegment>());
+
+            if (request.UsarMotorCore)
+            {
+                try
+                {
+                    var viaCore = TentarEsgotoPeloCore(doc, request, activePoints, baseLevel, pipeTypeId, systemTypeId, context, logs);
+                    if (viaCore != null) return viaCore;
+                }
+                catch (InvalidOperationException) { throw; }
+                catch (System.Exception ex)
+                {
+                    RelatorioOperacao.Registrar(ex, "Motor Core de esgoto");
+                    logs.Add("[Motor] Falha no motor novo de esgoto (" + ex.Message + "); usado o motor anterior.");
+                }
+            }
 
             // Cálculo total de UHC conforme ABNT NBR 8160
             int totalUhc = activePoints.Sum(GetFixtureUhc);
@@ -1419,7 +1703,7 @@ namespace BahrHidro.Revit
         // =====================================================================
         // MOTOR ESPACIAL: PAREDES, ABERTURAS (PORTAS/JANELAS) E STEEL FRAME
         // =====================================================================
-        private static RoutingSpatialContext BuildArchitecturalAndSteelContext(Document doc)
+        internal static RoutingSpatialContext BuildArchitecturalAndSteelContext(Document doc)
         {
             var steel = new List<WorldBox>();
             var openings = new List<WorldBox>();
@@ -2499,9 +2783,9 @@ namespace BahrHidro.Revit
         }
 
         private sealed record TrunkJunction(double CoordAlongTrunk, XYZ Point, Connector? BranchConnector, bool IsSupply);
-        private sealed record WorldBox(double MinX, double MinY, double MinZ, double MaxX, double MaxY, double MaxZ);
-        private sealed record WallAxisSegment(double X1, double Y1, double X2, double Y2, double MinZ, double MaxZ, double Width);
-        private sealed record RoutingSpatialContext(List<WorldBox> SteelObstacles, List<WorldBox> OpeningObstacles, List<WallAxisSegment> Walls);
+        internal sealed record WorldBox(double MinX, double MinY, double MinZ, double MaxX, double MaxY, double MaxZ);
+        internal sealed record WallAxisSegment(double X1, double Y1, double X2, double Y2, double MinZ, double MaxZ, double Width);
+        internal sealed record RoutingSpatialContext(List<WorldBox> SteelObstacles, List<WorldBox> OpeningObstacles, List<WallAxisSegment> Walls);
     
         private static string GetSystemTagFromPipe(Pipe pipe)
         {

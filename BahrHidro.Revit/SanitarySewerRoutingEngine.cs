@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -18,6 +18,7 @@ namespace BahrHidro.Revit
         public List<string> ZoneDetails { get; set; } = new();
     }
 
+    /// <remarks>Motor LEGADO de esgoto. O traçado oficial é GeradorTracadoEsgoto (Core, NBR 8160) via RevitAutoRouter. Mantido só para os comandos antigos; não evoluir.</remarks>
     public static class SanitarySewerRoutingEngine
     {
         private const double FeetPerMeter = 3.280839895013123;

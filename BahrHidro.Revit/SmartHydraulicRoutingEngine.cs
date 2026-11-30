@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -66,6 +66,7 @@ namespace BahrHidro.Revit
         public List<SemanticFixtureNode> SewerFixtures { get; set; } = new();
     }
 
+    /// <remarks>Motor LEGADO (varredura própria do modelo). O traçado oficial é Extrator → BahrHidro.Core.Routing → ConstrutorRedeRevit, via RevitAutoRouter. Mantido só para os comandos antigos; não evoluir.</remarks>
     public static class SmartHydraulicRoutingEngine
     {
         private const double FeetPerMeter = 3.280839895013123;

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autodesk.Revit.DB;
@@ -29,6 +29,7 @@ namespace BahrHidro.Revit
         public string GetName() => "SmartHidro.TracadoEsgoto3D";
     }
 
+    /// <remarks>Fachada LEGADA do traçado de esgoto (ExternalEvent próprio). Preferir RevitAutoRouter + motor Core. Candidata à remoção após validação no Revit.</remarks>
     public static class TracadoEsgotoRevitService
     {
         private static TracadoEsgotoExternalEventHandler? _handler;

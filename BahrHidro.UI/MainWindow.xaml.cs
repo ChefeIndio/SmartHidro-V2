@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Windows.Input;
 using System;
 using System.Collections.Generic;
@@ -399,6 +399,16 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
             "Gym" or "Academia" => "Academia / Vestiário",
             _ => nomeEnum
         };
+
+        private void AbrirCatalogoJoelhos_Click(object sender, RoutedEventArgs e)
+        {
+            if (_revitBridge == null)
+            {
+                MessageBox.Show("O catálogo de joelhos precisa do Revit aberto com o projeto carregado.", "Smart Hidro — Catálogo de Joelhos", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            new CatalogoJoelhosWindow(_revitBridge) { Owner = this }.ShowDialog();
+        }
 
         private async void AbrirCatalogo_Click(object sender, RoutedEventArgs e)
         {
@@ -3822,9 +3832,11 @@ VerificarPressaoEstaticaMaximaVrp();
                 }
 
                 string model = (ClaudeModelComboBox?.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Content?.ToString()
-                               ?? "claude-sonnet-4-20250514";
+                               ?? BahrHidro.Core.Routing.BahrHidroApiSettingsStore.ModeloPadrao;
 
-                BahrHidro.Core.Routing.BahrHidroApiSettingsStore.Save(apiKey, model);
+                string? avisoConfig = BahrHidro.Core.Routing.BahrHidroApiSettingsStore.Save(apiKey, model);
+                if (avisoConfig != null)
+                    MessageBox.Show(avisoConfig, "Smart Hidro — API Claude", MessageBoxButton.OK, MessageBoxImage.Information);
 
                 string spatialJson = SpatialContextJsonTextBox?.Text ?? "";
                 if ((string.IsNullOrWhiteSpace(spatialJson) || !spatialJson.Contains("\"fixtures\"")) && _revitBridge != null)

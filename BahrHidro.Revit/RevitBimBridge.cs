@@ -1,4 +1,4 @@
-using System.Threading.Tasks;
+﻿using System.Threading.Tasks;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -387,6 +387,26 @@ namespace BahrHidro.Revit
                 ownerWindow.ShowDialog();
             }
         
+            });
+        }
+
+        public Task<List<RevitJoelhoInfo>> ListarJoelhosDoProjeto()
+        {
+            return _runner.RunAsync(uiApp =>
+            {
+                _uidoc = uiApp.ActiveUIDocument ?? throw new InvalidOperationException("Nenhum projeto aberto no Revit.");
+                _doc = _uidoc.Document;
+                return CatalogoJoelhosService.Listar(_doc);
+            });
+        }
+
+        public Task<string> CatalogarJoelho(long pipeTypeId, long symbolId)
+        {
+            return _runner.RunAsync(uiApp =>
+            {
+                _uidoc = uiApp.ActiveUIDocument ?? throw new InvalidOperationException("Nenhum projeto aberto no Revit.");
+                _doc = _uidoc.Document;
+                return CatalogoJoelhosService.Aplicar(_doc, pipeTypeId, symbolId);
             });
         }
 

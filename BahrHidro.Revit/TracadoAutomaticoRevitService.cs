@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autodesk.Revit.DB;
@@ -40,6 +40,7 @@ namespace BahrHidro.Revit
         public string GetName() => "SmartHidro.Tracado3DeDeteccaoAF";
     }
 
+    /// <remarks>Fachada LEGADA do traçado automático (ExternalEvent próprio). Preferir RevitAutoRouter + motor Core. Candidata à remoção após validação no Revit.</remarks>
     public static class TracadoAutomaticoRevitService
     {
         private static Tracado3DExternalEventHandler? _handler;

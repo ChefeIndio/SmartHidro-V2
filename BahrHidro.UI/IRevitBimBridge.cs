@@ -1,4 +1,4 @@
-using System.Threading.Tasks;
+﻿using System.Threading.Tasks;
 using System;
 using System.Collections.Generic;
 using System.Windows;
@@ -44,6 +44,8 @@ namespace BahrHidro.UI
 
     public sealed record RevitLookupItem(long Id, string Name);
 
+    public sealed record RevitJoelhoInfo(long Id, string Familia, string Tipo, double? AnguloGraus, List<string> TiposDeTuboQueUsam);
+
     public sealed record RevitLevelLookupItem(long Id, string Name, double ElevationMeters);
 
     public sealed record RevitTemplateRoutingOptions(
@@ -78,7 +80,8 @@ namespace BahrHidro.UI
         double InitialDiameterMm,
         bool AvoidSteelFrameClashes,
         bool InsertValvesAutomatically,
-        List<DetectedRoutingPoint> Points);
+        List<DetectedRoutingPoint> Points,
+        bool UsarMotorCore = true);
 
     public sealed record RevitAutoRoutingResult(
         int FixturesConnected,
@@ -233,5 +236,7 @@ Task<NetworkCleanupResult> CleanGeneratedNetwork();
         Task<EquipmentPlacement3DResult> PlaceSewageTreatmentTrainIn3D(BahrHidro.Core.Hydraulic.SewageTreatment.SewageTreatmentResult res);
         Task<TemplateCalibrationAuditResult> RunTemplateCalibrationAudit();
         Task<string> AutoFixTemplateBasics();
+        Task<List<RevitJoelhoInfo>> ListarJoelhosDoProjeto();
+        Task<string> CatalogarJoelho(long pipeTypeId, long symbolId);
 }
 }
