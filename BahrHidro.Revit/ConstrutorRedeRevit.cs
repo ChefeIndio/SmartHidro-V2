@@ -23,6 +23,7 @@ namespace BahrHidro.Revit
     internal static class ConstrutorRedeRevit
     {
         private const double MinSegmentoFt = 0.065;   // ~2 cm
+        private const double PernaMinimaDePontaFt = 0.164;   // ~5 cm
         private const double ToleranciaFt = 0.03;     // ~9 mm
 
         public static ResultadoConstrucao Construir(
@@ -54,7 +55,15 @@ namespace BahrHidro.Revit
                 for (int i = 1; i < pontos.Count; i++)
                 {
                     XYZ a = ParaXyz(pontos[i - 1]), b = ParaXyz(pontos[i]);
-                    if (a.DistanceTo(b) < MinSegmentoFt) continue;
+                    double pernaFt = a.DistanceTo(b);
+                    if (pernaFt < MinSegmentoFt) continue;
+                    // perna de ponta (junto ao aparelho ou ao fim do ramal) menor que 5 cm: um tubo desse tamanho não comporta joelho.
+                    // A ponta fica a poucos cm do conector (a ligação ao aparelho aceita até 5 cm) e o fato vai para o relatório.
+                    if (pernaFt < PernaMinimaDePontaFt && (i == 1 || i == pontos.Count - 1) && pontos.Count > 2)
+                    {
+                        RelatorioOperacao.RegistrarAviso($"'{seg.Rotulo}': perna de ponta de {UnitUtils.ConvertFromInternalUnits(pernaFt, UnitTypeId.Centimeters):F1} cm não foi criada (menor que 5 cm); confira a ligação do ponto.");
+                        continue;
+                    }
 
                     // multi-pavimento: cada tubo nasce no nível da sua cota mais baixa (reaproveita Floor3DAndRiserContinuityService)
                     ElementId nivelTubo = nivelPorCotaFt != null ? nivelPorCotaFt(Math.Min(a.Z, b.Z)) : levelId;

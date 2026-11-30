@@ -651,7 +651,7 @@
                                         </Grid>
 
                                         <TextBlock Text="Caixa d'Água e Distribuição entre Pavimentos" FontWeight="SemiBold" Margin="0,14,0,4" />
-                                        <StackPanel Orientation="Horizontal">
+                                        <WrapPanel Orientation="Horizontal">
                                             <Button x:Name="BtnDefinirCaixaAgua" Content="Definir Ponto da Caixa d'Água ▾" Padding="10,6" Click="BtnDefinirCaixaAgua_Click">
                                                 <Button.ContextMenu>
                                                     <ContextMenu>
@@ -663,9 +663,10 @@
                                                     </ContextMenu>
                                                 </Button.ContextMenu>
                                             </Button>
+                                            <Button x:Name="BtnAbrirLogs" Content="Abrir pasta de logs" Padding="10,6" Margin="10,0,0,0" Click="BtnAbrirLogs_Click" ToolTip="Abre %APPDATA%\BahrHidro\Logs (relatórios de erro para enviar ao suporte)." />
                                             <Button x:Name="BtnCarregarFamilias" Content="Carregar famílias (.rfa)…" Padding="10,6" Margin="10,0,0,0" Click="BtnCarregarFamilias_Click" ToolTip="Carrega no projeto famílias de fabricantes (caixa d'água, registros etc.) para o plugin reconhecê-las." />
-                                            <TextBlock x:Name="TracadoCaixaAguaStatusText" Text="Caixa d'água não definida (traçado de um pavimento)" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" Foreground="#475569" />
-                                        </StackPanel>
+                                            <TextBlock x:Name="TracadoCaixaAguaStatusText" Text="Caixa d'água não definida (traçado de um pavimento)" VerticalAlignment="Center" Margin="10,6,0,0" TextWrapping="Wrap" Foreground="#475569" MaxWidth="560" />
+                                        </WrapPanel>
                                         <TextBlock Text="Distribuição entre Pavimentos" FontWeight="SemiBold" Margin="0,10,0,4" />
                                         <ComboBox x:Name="TracadoDistribuicaoVerticalComboBox" SelectedIndex="0" Padding="6">
                                             <ComboBoxItem Content="Automático (Por Alinhamento)" Tag="Automatico" />

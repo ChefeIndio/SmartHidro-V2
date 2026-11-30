@@ -309,16 +309,22 @@ namespace BahrHidro.Revit
     {
         private readonly string _nomeTransacao;
         private readonly bool _resolverErros;
+        private readonly Func<ElementId, bool>? _podeExcluir;
 
+        /// <param name="podeExcluir">
+        /// Modo tolerante (2ª tentativa de um traçado): se TODOS os elementos do erro foram criados nesta operação, aplica a resolução
+        /// "excluir" em vez de reverter tudo. O elemento removido (em geral um tubo curto demais) vai para o relatório.
+        /// </param>
         /// <param name="resolverErros">
         /// true: erros com resolução padrão são resolvidos (equivale ao botão padrão do Revit);
         /// false (modo estrito): qualquer erro reverte a transação — usado em operações geométricas
         /// em que a "resolução padrão" costuma ser excluir conexões.
         /// </param>
-        public ColetorDeFalhasSmartHidro(string nomeTransacao, bool resolverErros = true)
+        public ColetorDeFalhasSmartHidro(string nomeTransacao, bool resolverErros = true, Func<ElementId, bool>? podeExcluir = null)
         {
             _nomeTransacao = nomeTransacao;
             _resolverErros = resolverErros;
+            _podeExcluir = podeExcluir;
         }
 
         public FailureProcessingResult PreprocessFailures(FailuresAccessor fa)
@@ -337,6 +343,14 @@ namespace BahrHidro.Revit
                 else if (_resolverErros && f.HasResolutions() && !f.HasResolutionOfType(FailureResolutionType.DeleteElements))
                 {
                     RelatorioOperacao.RegistrarFalhaRevit(RelatorioOperacao.TipoResolvido, texto, ids, _nomeTransacao);
+                    fa.ResolveFailure(f);
+                    resolveuAlgo = true;
+                }
+                else if (_podeExcluir != null && f.HasResolutions() && f.HasResolutionOfType(FailureResolutionType.DeleteElements)
+                         && ids.Count > 0 && ids.All(_podeExcluir))
+                {
+                    RelatorioOperacao.RegistrarFalhaRevit(RelatorioOperacao.TipoResolvido,
+                        texto + " — elemento criado por esta operação foi removido (trecho curto demais para as peças); ligue/ajuste esse ponto manualmente", ids, _nomeTransacao);
                     fa.ResolveFailure(f);
                     resolveuAlgo = true;
                 }
@@ -368,6 +382,17 @@ namespace BahrHidro.Revit
             var t = new Transaction(doc, nome);
             var opcoes = t.GetFailureHandlingOptions();
             opcoes.SetFailuresPreprocessor(new ColetorDeFalhasSmartHidro(nome, resolverErros: false));
+            opcoes.SetClearAfterRollback(true);
+            t.SetFailureHandlingOptions(opcoes);
+            return t;
+        }
+
+        /// <summary>Transação tolerante: erros cuja única saída é excluir elementos recém-criados removem esses elementos em vez de reverter tudo.</summary>
+        public static Transaction CriarTolerante(Document doc, string nome, Func<ElementId, bool> podeExcluir)
+        {
+            var t = new Transaction(doc, nome);
+            var opcoes = t.GetFailureHandlingOptions();
+            opcoes.SetFailuresPreprocessor(new ColetorDeFalhasSmartHidro(nome, true, podeExcluir));
             opcoes.SetClearAfterRollback(true);
             t.SetFailureHandlingOptions(opcoes);
             return t;

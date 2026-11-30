@@ -1933,6 +1933,20 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
     
         private PontoCaixaUi? _pontoCaixaAgua;
 
+        private void BtnAbrirLogs_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string pasta = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BahrHidro", "Logs");
+                System.IO.Directory.CreateDirectory(pasta);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = pasta, UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Não foi possível abrir a pasta de logs:\n{ex.Message}", "Smart Hidro BIM", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
         private async void BtnCarregarFamilias_Click(object sender, RoutedEventArgs e)
         {
             if (_revitBridge == null) return;

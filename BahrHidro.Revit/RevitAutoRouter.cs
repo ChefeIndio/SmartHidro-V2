@@ -791,7 +791,16 @@ namespace BahrHidro.Revit
             int tubos = 0, conexoes = 0, tes = 0;
             double comprimentoM = 0;
 
-            using (Transaction tx = SmartHidroTransacoes.Criar(doc, "Smart Hidro - Traçado Água 3D (motor Core)"))
+            // 1ª tentativa: estrita (qualquer erro do Revit reverte tudo). Se o Revit reverter, 2ª tentativa tolerante: tubos recém-criados que o
+            // Revit não consegue manter (trecho curto entre peças) são removidos e listados no relatório, em vez de perder o traçado inteiro.
+            for (int tentativa = 0; ; tentativa++)
+            {
+            bool tolerante = tentativa > 0;
+            tubos = 0; conexoes = 0; tes = 0; comprimentoM = 0;
+            long idBase = new FilteredElementCollector(doc).WhereElementIsNotElementType().ToElementIds().Select(i => i.Value).DefaultIfEmpty(0L).Max();
+            using (Transaction tx = tolerante
+                ? SmartHidroTransacoes.CriarTolerante(doc, "Smart Hidro - Traçado Água 3D (motor Core)", id => id.Value > idBase)
+                : SmartHidroTransacoes.Criar(doc, "Smart Hidro - Traçado Água 3D (motor Core)"))
             {
                 tx.Start();
 
@@ -903,7 +912,16 @@ namespace BahrHidro.Revit
                     logs.Add($"[Conexões] {pendencias.Count} ponto(s) do traçado ficaram sem joelho/tê. Os ids estão no relatório da operação; verifique as Preferências de Roteamento do tipo de tubo.");
 
                 if (multiPiso) { try { MarcadorCaixaAgua.Remover(doc); } catch (System.Exception exMarc) { RelatorioOperacao.Registrar(exMarc); } }
-                tx.Commit();
+                var estado = tx.Commit();
+                if (estado == TransactionStatus.Committed)
+                {
+                    if (tolerante) logs.Add("[Recuperação] O Revit recusou a 1ª tentativa; o traçado foi refeito removendo os tubos curtos demais listados no relatório. Confira esses pontos e ligue-os manualmente.");
+                    break;
+                }
+            }
+            if (tolerante)
+                throw new InvalidOperationException("O Revit reverteu o traçado mesmo após remover os trechos problemáticos. Nada foi criado. Veja o relatório (ids dos elementos) e o log em %APPDATA%\\BahrHidro\\Logs; ajuste os aparelhos muito próximos da parede/coluna e tente de novo.");
+            logs.Add("[Recuperação] O Revit reverteu a 1ª tentativa (trechos curtos entre peças); refazendo em modo tolerante.");
             }
 
             string planoLabel = request.RouteFromAbove ? "Por Cima (Entreforro)" : "Por Baixo (Piso)";
