@@ -34,6 +34,20 @@ namespace BahrHidro.Revit
 
             try
             {
+                // auditoria topológica: pontas soltas, tês sem corrida reta, mais de 3 tubos num ponto, cruzamentos e pedaços curtos
+                var falhas = AuditorPlanoTracado.Auditar(plano);
+                foreach (var f in falhas.Take(12))
+                {
+                    logs.Add($"[Auditoria do traçado] {f.Mensagem}");
+                    RelatorioOperacao.RegistrarAviso("[Auditoria do traçado] " + f.Mensagem);
+                }
+                if (falhas.Count > 12) logs.Add($"[Auditoria do traçado] … e mais {falhas.Count - 12} ocorrência(s).");
+                if (falhas.Count == 0) logs.Add("[Auditoria do traçado] Plano íntegro antes da criação: todas as pontas ligadas, tês com corrida reta, sem cruzamentos.");
+            }
+            catch (Exception ex) { RelatorioOperacao.Registrar(ex, "Auditoria do traçado falhou"); }
+
+            try
+            {
                 var q = QuantitativoRede.Calcular(plano);
                 logs.Add($"[Quantitativo previsto] {q.ComprimentoTotalM:F2} m de tubo: " +
                          string.Join("; ", q.Tubos.Select(t => $"{t.Sistema} DN {t.DiametroMm:F0}: {t.ComprimentoM:F2} m")) +

@@ -65,3 +65,11 @@
 - **Pé da coluna** (`AncorarNoTronco`): fica sobre a linha do tronco, afastado dos pés dos aparelhos, para a coluna nunca sobrepor uma perna de aparelho.
 - **Colunas de válvula de descarga**: cada uma em plano próprio, do mesmo lado do conector do vaso; o conector de um vaso não pode ser plano de outra coluna; as alimentações partem do lado da origem oposto aos aparelhos.
 - **Revit**: a caixa d'água vira um bloco 3D permanente (DirectShape) na saída escolhida, substituído a cada nova geração; tubos que voltam sobre si mesmos não são ligados (evita "modificado para direção oposta"); o relatório deixa de dizer "revertida" quando a nova tentativa tolerante grava.
+
+## v6.2 — barrilete em árvore, prumadas dos dois lados da parede, conexões a ≥ 0,15 m
+
+- **Barrilete** (`RoteadorBarrilete`): árvore de Steiner retilínea na cota do barrilete, da saída da caixa aos topos das colunas; terminais não admitem curva (o tê do topo tem corrida reta), não volta sobre a saída, não raspa em topo de coluna (folga 6 cm).
+- **Busca com comprimento mínimo** (`OpcoesRoteamento.TrechoMinimoEntreConexoesM = 0,15`): o estado da busca guarda quanto falta para poder criar outra conexão; junção só onde os braços existentes até a próxima conexão têm ≥ 0,15 m.
+- **Prumadas**: aparelhos dos dois lados da mesma parede dividem a linha e o espaçamento; pé de coluna/prumada aceita um 2º ramal alinhado (tê).
+- **Válvula de descarga (multi-pavimento)**: coluna no eixo da parede atrás do vaso; candidatos testados em 3D contra os ramais já traçados; perna dentro da parede (preferida) ou à frente.
+- **Auditoria** (`AuditorPlanoTracado`) roda antes do construtor e nos testes.

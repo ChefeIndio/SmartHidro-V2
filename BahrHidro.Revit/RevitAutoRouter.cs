@@ -836,7 +836,10 @@ namespace BahrHidro.Revit
                         ponto.HostElementId.HasValue && doc.GetElement(new ElementId(ponto.HostElementId.Value)) is FamilyInstance fi)
                     {
                         Connector? alvo = aguaQuente ? ConectorQuenteDoAparelho(fi) : FindColdWaterConnector(fi);
-                        Connector? ponta = GetClosestConnector(lista[0], inicio);
+                        // a ponta ligada ao aparelho é a mais perto do CONECTOR dele (a coluna exclusiva da descarga desce de cima até o ponto)
+                        XYZ referencia = alvo?.Origin ?? inicio;
+                        Connector? ponta = lista.Select(tb => GetClosestConnector(tb, referencia)).Where(cn => cn != null)
+                            .OrderBy(cn => cn!.Origin.DistanceTo(referencia)).FirstOrDefault();
                         LigarPontaAoConectorSeProximo(ponta, alvo, $"aparelho '{ponto.Name}'");
                     }
                     else if (seg.AparelhoId == null && supply.HasValue && s == 0 && seg.Rotulo.EndsWith("alimentação", StringComparison.Ordinal))
@@ -2543,6 +2546,50 @@ namespace BahrHidro.Revit
             out string valveFamilyName)
         {
             valveFamilyName = "";
+            // tudo numa subtransação: se a válvula não encaixar perfeitamente, nada muda e o tubo continua inteiro e ligado
+            // (antes uma inserção que dava errado deixava o tubo partido, a ponta solta e o Revit invertia o sentido do tubo)
+            var sub = new SubTransaction(doc);
+            sub.Start();
+            bool ok = false;
+            try
+            {
+                ok = TryInsertValveOnPipeCore(doc, pipe, breakPoint, baseLevel, preferPressureValve, out valveFamilyName);
+                if (ok) { doc.Regenerate(); ok = ValvulaBemLigada(doc, valveFamilyName); }
+            }
+            catch (Exception exSub) { RelatorioOperacao.Registrar(exSub, "Registro não inserido (desfeito)", pipe.Id); ok = false; }
+            finally
+            {
+                if (ok) sub.Commit();
+                else if (sub.HasStarted() && !sub.HasEnded()) sub.RollBack();
+            }
+            if (!ok) valveFamilyName = "";
+            return ok;
+        }
+
+        private static ElementId _ultimaValvula = ElementId.InvalidElementId;
+
+        /// <summary>A válvula recém-inserida tem os dois conectores ligados a tubos.</summary>
+        private static bool ValvulaBemLigada(Document doc, string nome)
+        {
+            if (_ultimaValvula == ElementId.InvalidElementId || doc.GetElement(_ultimaValvula) is not FamilyInstance fi) return false;
+            int ligados = 0;
+            var cs = fi.MEPModel?.ConnectorManager?.Connectors;
+            if (cs != null) foreach (Connector c in cs) if (c.Domain == Domain.DomainPiping && c.ConnectorType == ConnectorType.End && c.IsConnected) ligados++;
+            if (ligados >= 2) return true;
+            RelatorioOperacao.RegistrarAviso($"Registro '{nome}' não ficou ligado nos dois lados: a inserção foi desfeita e o tubo ficou inteiro.", fi.Id);
+            return false;
+        }
+
+        private static bool TryInsertValveOnPipeCore(
+            Document doc,
+            Pipe pipe,
+            XYZ breakPoint,
+            Level baseLevel,
+            bool preferPressureValve,
+            out string valveFamilyName)
+        {
+            valveFamilyName = "";
+            _ultimaValvula = ElementId.InvalidElementId;
             try
             {
                 var symbols = new FilteredElementCollector(doc)
@@ -2559,7 +2606,9 @@ namespace BahrHidro.Revit
 
                 if (chosen == null)
                 {
-                    RelatorioOperacao.RegistrarAviso($"Registro de {(preferPressureValve ? "pressão" : "gaveta")} não inserido: nenhuma família de registro/válvula de bloqueio reconhecida no projeto (aceitos: registro, gaveta, esfera, válvula, Gerpex/LBP under plaster valve).", pipe.Id);
+                    RelatorioOperacao.RegistrarAviso(preferPressureValve
+                        ? "Registro de pressão não inserido: nenhuma família de registro reconhecida no projeto."
+                        : "Registro de gaveta não inserido: carregue uma família de registro de GAVETA ou de ESFERA (o nome precisa dizer 'gaveta', 'esfera' ou 'bloqueio'). Famílias só com 'Registro' no nome são a base do registro de chuveiro e não são usadas no barrilete/coluna.", pipe.Id);
                     return false;
                 }
                 if (!chosen.IsActive) chosen.Activate();
@@ -2571,6 +2620,7 @@ namespace BahrHidro.Revit
                 double diametroTubo = pipe.get_Parameter(BuiltInParameter.RBS_PIPE_DIAMETER_PARAM)?.AsDouble() ?? 0.0;
 
                 FamilyInstance valve = doc.Create.NewFamilyInstance(breakPoint, chosen, baseLevel, StructuralType.NonStructural);
+                _ultimaValvula = valve.Id;
                 AjustarDiametroDaValvula(valve, diametroTubo);
                 doc.Regenerate();
 

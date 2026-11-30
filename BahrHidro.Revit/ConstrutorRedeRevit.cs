@@ -93,6 +93,37 @@ namespace BahrHidro.Revit
             return new ResultadoConstrucao(todos, porSegmento, tes, conexoes + tes, comprimento);
         }
 
+        /// <summary>Tenta o tê numa subtransação; se falhar, nada muda (os tubos ficam como estavam).</summary>
+        internal static bool TentarTe(Document doc, Connector run1, Connector run2, Connector derivacao, bool igualarDiametros)
+        {
+            var sub = new SubTransaction(doc);
+            sub.Start();
+            try
+            {
+                if (igualarDiametros)
+                {
+                    var tubos = new[] { run1.Owner, run2.Owner, derivacao.Owner }.OfType<Pipe>().ToList();
+                    double maior = tubos.Max(t => t.get_Parameter(BuiltInParameter.RBS_PIPE_DIAMETER_PARAM)?.AsDouble() ?? 0);
+                    if (maior <= 0) { sub.RollBack(); return false; }
+                    foreach (var t in tubos)
+                    {
+                        var dp = t.get_Parameter(BuiltInParameter.RBS_PIPE_DIAMETER_PARAM);
+                        if (dp != null && !dp.IsReadOnly && Math.Abs(dp.AsDouble() - maior) > 1e-6) dp.Set(maior);
+                    }
+                    doc.Regenerate();
+                }
+                doc.Create.NewTeeFitting(run1, run2, derivacao);
+                sub.Commit();
+                return true;
+            }
+            catch (System.Exception ex)
+            {
+                if (sub.HasStarted() && !sub.HasEnded()) sub.RollBack();
+                if (igualarDiametros) RelatorioOperacao.Registrar(ex, "Tê não criado (tentativa com diâmetros iguais desfeita)", null);
+                return false;
+            }
+        }
+
         private static XYZ ParaXyz(Ponto3 p) => new(
             UnitUtils.ConvertToInternalUnits(p.X, UnitTypeId.Meters),
             UnitUtils.ConvertToInternalUnits(p.Y, UnitTypeId.Meters),
@@ -122,16 +153,16 @@ namespace BahrHidro.Revit
                     double produto = pontas[i].CoordinateSystem.BasisZ.DotProduct(pontas[j].CoordinateSystem.BasisZ);
                     if (produto > -0.98) continue;
                     var derivacao = pontas[3 - i - j];
-                    try
+                    if (TentarTe(doc, pontas[i], pontas[j], derivacao, igualarDiametros: false)) return true;
+                    // catálogos comerciais raramente têm tê de redução nas Preferências de Roteamento: o tê sai no maior diâmetro
+                    // e a redução fica para o dimensionamento (que troca a bitola com a peça certa)
+                    if (TentarTe(doc, pontas[i], pontas[j], derivacao, igualarDiametros: true))
                     {
-                        doc.Create.NewTeeFitting(pontas[i], pontas[j], derivacao);
+                        RelatorioOperacao.RegistrarAviso($"Tê em ({ponto.X:F2}; {ponto.Y:F2}; {ponto.Z:F2}) pés criado com os três tubos no maior diâmetro (sem tê de redução no tipo de tubo). O dimensionamento ajusta as bitolas.");
                         return true;
                     }
-                    catch (System.Exception ex)
-                    {
-                        RelatorioOperacao.Registrar(ex, "Tê não criado: o trecho será ligado sem a peça", null);
-                        return false;
-                    }
+                    RelatorioOperacao.RegistrarAviso($"Tê não criado em ({ponto.X:F2}; {ponto.Y:F2}; {ponto.Z:F2}) pés: verifique se o tipo de tubo tem tê nas Preferências de Roteamento para esse diâmetro.");
+                    return false;
                 }
 
             RelatorioOperacao.RegistrarAviso($"Tê previsto em ({ponto.X:F2}; {ponto.Y:F2}) pés sem duas pontas colineares: ligação feita com joelhos.");

@@ -38,7 +38,8 @@ namespace BahrHidro.Core.Routing
         public double SuspiroAlturaM { get; init; } = 0.40;
         public double DiametroSuspiroMm { get; init; } = 50.0;
         public double AfastamentoColunasM { get; init; } = 0.16;
-        public double RegistroAbaixoDoBarrileteM { get; init; } = 0.30;
+        /// <summary>Registro de gaveta da coluna abaixo do barrilete (m): longe o bastante do joelho/tê do topo e da redução para caber a peça.</summary>
+        public double RegistroAbaixoDoBarrileteM { get; init; } = 0.50;
     }
 
     public sealed record PavimentoResumo(string Nome, double CotaPisoM, double CotaRamalM, double ShaftX, double ShaftY, int Aparelhos, int ValvulasDescarga);
@@ -75,6 +76,8 @@ namespace BahrHidro.Core.Routing
             public List<Piso> Pisos = new();        // coluna compartilhada/individual (do topo para baixo)
             public AparelhoCena? Vd;                // coluna exclusiva de válvula de descarga
             public Piso? PisoDoVd;
+            public double NX, NY;                   // VD: normal da parede (da coluna para o vaso); zero = sem parede
+            public bool PernaNaParede = true;       // VD: perna até o vaso dentro da parede (senão, à frente dela)
         }
 
         public static ResultadoMultiPiso Gerar(CenaHidraulica cena, OpcoesMultiPiso? op = null)
@@ -136,43 +139,14 @@ namespace BahrHidro.Core.Routing
             }
             else adotado = op.Modo;
 
-            // ---------- válvula de descarga: coluna exclusiva a partir do barrilete
-            int kVd = 0;
-            foreach (var p in pisos)
-                foreach (var vd in p.Vds)
-                {
-                    kVd++;
-                    double lado = op.AfastamentoColunasM * kVd * (kVd % 2 == 1 ? 1 : -1);
-                    double sx = p.SX + lado, sy = p.SY;
-                    paradas.Add(new Parada { X = sx, Y = sy, Vd = vd, PisoDoVd = p });
-                }
-            // duas colunas nunca no mesmo eixo (ex.: ramificação forçada em pavimentos alinhados)
+            // duas colunas compartilhadas nunca no mesmo eixo (ex.: ramificação forçada em pavimentos alinhados)
             for (int i = 1; i < paradas.Count; i++)
             {
                 int guarda = 0;
                 while (guarda++ < 40 && paradas.Take(i).Any(o => Dist(o.X, o.Y, paradas[i].X, paradas[i].Y) < Math.Max(op.AfastamentoColunasM, 0.30) - 1e-9))
                     paradas[i].X += Math.Max(op.AfastamentoColunasM, 0.30);
             }
-            // coluna de descarga quase alinhada ao vaso: a perna lateral de ligação ficaria < 0,15 m e o Revit não monta o joelho.
-            // Alinha de vez (sem perna) quando não colide com outra coluna; senão afasta até 0,15 m.
-            foreach (var pr in paradas.Where(x => x.Vd != null))
-            {
-                var vd = pr.Vd!;
-                // vaso a menos de 0,60 m da coluna: descida vertical direta sobre o ponto do vaso (sem cantos nem pernas curtas)
-                if (Dist(pr.X, pr.Y, vd.X, vd.Y) < 0.60 && !paradas.Any(o => !ReferenceEquals(o, pr) && Dist(o.X, o.Y, vd.X, vd.Y) < 0.30 - 1e-9))
-                { pr.X = vd.X; pr.Y = vd.Y; continue; }
-                var (eix, eiy) = EixoDominante(vd.X - pr.X, vd.Y - pr.Y);
-                bool axisY = eix == 0;
-                double lateral = axisY ? Math.Abs(vd.X - pr.X) : Math.Abs(vd.Y - pr.Y);
-                if (lateral >= ComprimentoMinimoTrecho.MinimoM) continue;
-                double nx = axisY ? vd.X : pr.X, ny = axisY ? pr.Y : vd.Y;
-                if (!paradas.Any(o => !ReferenceEquals(o, pr) && Dist(o.X, o.Y, nx, ny) < 0.30 - 1e-9)) { pr.X = nx; pr.Y = ny; }
-                else
-                {
-                    double sinal = axisY ? Math.Sign(pr.X - vd.X == 0 ? 1 : pr.X - vd.X) : Math.Sign(pr.Y - vd.Y == 0 ? 1 : pr.Y - vd.Y);
-                    if (axisY) pr.X = vd.X + sinal * ComprimentoMinimoTrecho.MinimoM; else pr.Y = vd.Y + sinal * ComprimentoMinimoTrecho.MinimoM;
-                }
-            }
+
             if (terreo) adotado = ModoDistribuicaoVertical.Automatico;
             alertas.Add(terreo
                 ? "Casa térrea: Caixa d'água → Barrilete → Coluna → Piso 1, sem etapa intermediária."
@@ -183,59 +157,92 @@ namespace BahrHidro.Core.Routing
             var tes = new List<Ponto3>();
             var regs = new List<RegistroPlano>();
 
-            // saída da caixa: registro geral antes da distribuição
+            // 1ª coluna compartilhada (a mais perto da caixa): à frente da saída (≥ 0,30 m) e alinhada a ela (desvio lateral zero ou ≥ 0,10 m)
+            if (paradas.Count > 0)
+            {
+                var alvoC = paradas.OrderBy(q => Dist(caixa.X, caixa.Y, q.X, q.Y)).First();
+                var (cdx, cdy) = EixoDominante(alvoC.X - caixa.X, alvoC.Y - caixa.Y);
+                var piso0 = alvoC.Pisos[0];
+                var (ax, ay, ok) = GeradorTracadoAguaFria.AncorarNoTronco(cena with { Aparelhos = piso0.Outros, CotaPisoM = piso0.Cota }, op.Af, alvoC.X, alvoC.Y,
+                    (x, y) => AceitaParada(x, y, caixa.X, caixa.Y, cdx, cdy, 0.30) && paradas.Where(o => !ReferenceEquals(o, alvoC)).All(o => Dist(o.X, o.Y, x, y) >= 0.30 - 1e-9));
+                if (ok) { alvoC.X = ax; alvoC.Y = ay; }
+            }
+
+            // colunas compartilhadas e ramais dos pavimentos primeiro: as colunas de descarga são postas depois, desviando do que já existe
+            var porParada = new Dictionary<Parada, (List<SegmentoTracado> Segs, List<Ponto3> Tes, List<RegistroPlano> Regs)>();
+            foreach (var q in paradas)
+            {
+                var item = (Segs: new List<SegmentoTracado>(), Tes: new List<Ponto3>(), Regs: new List<RegistroPlano>());
+                // as colunas das outras paradas que atravessam os pavimentos desta são obstáculos para os ramais dela
+                var outrasColunas = paradas.Where(o => !ReferenceEquals(o, q)).Select(o =>
+                {
+                    double r = op.DiametroColunaMm / 2000.0 + 0.02;
+                    return new ObstaculoCena("Coluna", o.X - r, o.X + r, o.Y - r, o.Y + r, o.Pisos.Min(x => x.Ramal), zb);
+                }).ToList();
+                ColunaDePisos(q, new Ponto3(q.X, q.Y, zb), zb, op, cena with { Obstaculos = cena.Obstaculos.Concat(outrasColunas).ToList() },
+                    item.Segs, item.Tes, item.Regs, alertas);
+                porParada[q] = item;
+            }
+
+            // ---------- válvula de descarga: coluna exclusiva DENTRO da parede atrás do próprio vaso, a partir do barrilete.
+            // Antes as colunas eram afastadas só em X a partir do shaft (alternando lados): em banheiros geminados a coluna de um vaso
+            // caía do lado do outro e o tubo atravessava a parede passando sobre o conector vizinho. Agora cada candidato é testado em 3D
+            // contra os ramais já traçados de TODOS os pavimentos (a coluna atravessa os de cima) e contra as outras descargas.
+            var ocupacao = porParada.Values.SelectMany(v => v.Segs).SelectMany(Pecas).ToList();
+            foreach (var p in pisos)
+                foreach (var vd in p.Vds)
+                {
+                    var (sx, sy, nx, ny, naParede) = PosicaoColunaDescarga(vd, p, cena, op, paradas, ocupacao, zb, alertas);
+                    var nova = new Parada { X = sx, Y = sy, Vd = vd, PisoDoVd = p, NX = nx, NY = ny, PernaNaParede = naParede };
+                    paradas.Add(nova);
+                    var item = (Segs: new List<SegmentoTracado>(), Tes: new List<Ponto3>(), Regs: new List<RegistroPlano>());
+                    ColunaDescarga(nova, new Ponto3(sx, sy, zb), zb, op, cena, item.Segs, item.Regs, alertas);
+                    porParada[nova] = item;
+                    ocupacao.AddRange(item.Segs.SelectMany(Pecas));
+                }
+
+            // saída da caixa: registro geral antes da distribuição; sentido para a coluna mais próxima, sem passar sobre nenhuma coluna
             var alvo0 = paradas.OrderBy(q => Dist(caixa.X, caixa.Y, q.X, q.Y)).First();
             var (dx, dy) = EixoDominante(alvo0.X - caixa.X, alvo0.Y - caixa.Y);
-            // saída da caixa (0,50 m, menor se a 1ª coluna estiver perto): termina sempre ≥ 0,15 m antes da coluna, para caber o joelho.
-            // A 1ª coluna fica à frente da saída (≥ 0,30 m) e alinhada ao barrilete (desvio lateral zero ou ≥ 0,15 m).
-            double saidaM = op.SaidaCaixaM;
-            if (alvo0.Vd == null)
+            double along0 = (alvo0.X - caixa.X) * dx + (alvo0.Y - caixa.Y) * dy;
+            double saidaM = Math.Max(SaidaMinimaM, Math.Min(op.SaidaCaixaM, along0 - ComprimentoMinimoTrecho.MinimoM));
+            bool CorredorLivre(double ex, double ey, double l) => paradas.All(q =>
             {
-                var piso0 = alvo0.Pisos[0];
-                var (ax, ay, ok) = GeradorTracadoAguaFria.AncorarNoTronco(cena with { Aparelhos = piso0.Outros, CotaPisoM = piso0.Cota }, op.Af, alvo0.X, alvo0.Y,
-                    (x, y) => AceitaParada(x, y, caixa.X, caixa.Y, dx, dy, 0.30));
-                if (ok) { alvo0.X = ax; alvo0.Y = ay; }
-                double along0 = (alvo0.X - caixa.X) * dx + (alvo0.Y - caixa.Y) * dy;
-                if (along0 < 0.20) alertas.Add("A coluna ficou a menos de 0,20 m da saída da caixa d'água: o barrilete tem trechos curtos nesse ponto. Se o Revit recusar, afaste a caixa ou a coluna.");
-                // a coluna fica sobre a linha do tronco; a saída da caixa encurta para sobrar ao menos ~0,15 m até a coluna
-                saidaM = Math.Max(0.05, Math.Min(op.SaidaCaixaM, Math.Max(along0 - ComprimentoMinimoTrecho.MinimoM, along0 / 2)));
-            }
+                double a = (q.X - caixa.X) * ex + (q.Y - caixa.Y) * ey, lat = Math.Abs(-(q.X - caixa.X) * ey + (q.Y - caixa.Y) * ex);
+                return lat >= 0.10 || a < -0.05 || a > l + ComprimentoMinimoTrecho.MinimoM;
+            });
+            if (!CorredorLivre(dx, dy, saidaM))
+                foreach (var (ex, ey) in new[] { (-dy, dx), (dy, -dx), (-dx, -dy) })
+                    if (CorredorLivre(ex, ey, SaidaMinimaM)) { dx = ex; dy = ey; saidaM = SaidaMinimaM; break; }
             var c = new Ponto3(caixa.X, caixa.Y, zb);
             var h0 = new Ponto3(caixa.X + dx * saidaM, caixa.Y + dy * saidaM, zb);
             segs.Add(new SegmentoTracado("Barrilete - saída da caixa d'água", op.Af.Sistema, op.DiametroBarrileteMm, 0, new[] { c, h0 }));
             regs.Add(new RegistroPlano("Registro de gaveta geral - saída da caixa d'água", "gaveta", new Ponto3(caixa.X + dx * saidaM / 2, caixa.Y + dy * saidaM / 2, zb)));
 
-            // paradas em ordem de proximidade ao longo do barrilete (cadeia): cada uma com sua coluna
-            var ordem = paradas.OrderBy(q => Math.Abs(q.X - h0.X) + Math.Abs(q.Y - h0.Y)).ThenBy(q => q.Vd == null ? 0 : 1).ToList();
-            var atual = h0;
-            double dirX = dx, dirY = dy;                       // sentido em que o barrilete chega a cada parada
-            for (int i = 0; i < ordem.Count; i++)
+            // barrilete em árvore (saída da caixa → topos das colunas), na cota do barrilete
+            var ids = paradas.Select((q, k) => ($"col{k}", q.X, q.Y)).ToList();
+            var barrilete = RoteadorBarrilete.Rotear(h0, ids, (c.X, c.Y));
+            int nTrecho = 0;
+            foreach (var t in barrilete.Trechos)
+                segs.Add(new SegmentoTracado($"Barrilete - trecho {++nTrecho}", op.Af.Sistema, op.DiametroBarrileteMm, 0, t));
+            tes.AddRange(barrilete.Tes);
+            foreach (var id in barrilete.NaoLigadas)
             {
-                var q = ordem[i];
-                if (q.Vd == null && i > 0)
-                {
-                    // desvio lateral menor que 0,15 m entre duas paradas vira "jogo" curto, e parada logo à frente não comporta o joelho:
-                    // reposiciona a coluna sobre a linha do tronco, em ponto que o barrilete alcança sem perna curta
-                    var pisoQ = q.Pisos[0];
-                    var (ax, ay, ok) = GeradorTracadoAguaFria.AncorarNoTronco(cena with { Aparelhos = pisoQ.Outros, CotaPisoM = pisoQ.Cota }, op.Af, q.X, q.Y,
-                        (x, y) => AceitaParada(x, y, atual.X, atual.Y, dirX, dirY, ComprimentoMinimoTrecho.MinimoM));
-                    if (ok) { q.X = ax; q.Y = ay; }
-                }
-                var destino = new Ponto3(q.X, q.Y, zb);
-                var hop = Limpar(HopRetoNasParadas(atual, destino, dirX, dirY));
-                if (hop.Count >= 2)
-                {
-                    var pa = hop[^2]; var pb = hop[^1];
-                    double lh = ComprimentoMinimoTrecho.Comprimento(pa, pb);
-                    if (lh > 1e-9) { dirX = (pb.X - pa.X) / lh; dirY = (pb.Y - pa.Y) / lh; }
-                }
-                if (hop.Count >= 2) segs.Add(new SegmentoTracado($"Barrilete - trecho {i + 1}", op.Af.Sistema, op.DiametroBarrileteMm, 0, hop));
-                bool haMais = i < ordem.Count - 1;
-                if (haMais) tes.Add(destino);
-                atual = destino;
+                var q = paradas[int.Parse(id.Substring(3), CultureInfo.InvariantCulture)];
+                alertas.Add($"Barrilete: a coluna em ({q.X.ToString("F2", PtBr)}; {q.Y.ToString("F2", PtBr)}) ficou sem caminho; ligue-a manualmente.");
+            }
 
-                if (q.Vd != null) ColunaDescarga(q, destino, zb, op, cena, segs, regs, alertas);
-                else ColunaDePisos(q, destino, zb, op, cena, segs, tes, regs, alertas);
+            // colunas na ordem em que o barrilete chega a elas (= ordem de fluxo, a da numeração Tubo 01, 02…)
+            int Ordem(Parada q)
+            {
+                for (int k = 0; k < barrilete.Trechos.Count; k++)
+                    if (barrilete.Trechos[k].Any(p => Math.Abs(p.X - q.X) < 1e-6 && Math.Abs(p.Y - q.Y) < 1e-6)) return k;
+                return int.MaxValue;
+            }
+            foreach (var q in paradas.OrderBy(Ordem).ThenBy(q => Dist(h0.X, h0.Y, q.X, q.Y)).ToList())
+            {
+                var (ss, tt, rr) = porParada[q];
+                segs.AddRange(ss); tes.AddRange(tt); regs.AddRange(rr);
             }
 
             // suspiro da caixa (fora da rede pressurizada, sistema próprio)
@@ -304,47 +311,114 @@ namespace BahrHidro.Core.Routing
         {
             var p = q.PisoDoVd!; var vd = q.Vd!;
             double dn = Math.Max(op.DiametroColunaMm, Math.Max(op.Af.DiametroValvulaDescargaMm, RegraDescarga.DnMinimoValvulaMm));
-            if (Math.Abs(q.X - vd.X) < 1e-6 && Math.Abs(q.Y - vd.Y) < 1e-6)
+            double zPe = vd.CotaPontoM;
+            string nomeColuna = $"Descarga exclusiva - coluna {vd.Nome} ({p.Nome})";
+            double zReg = Math.Max(zb - op.RegistroAbaixoDoBarrileteM, zPe + 0.30);
+
+            if (Dist(q.X, q.Y, vd.X, vd.Y) < 0.05)
             {
-                // descida direta do barrilete até o ponto da válvula de descarga: um único tubo vertical, coluna exclusiva
-                segs.Add(new SegmentoTracado($"Descarga exclusiva - coluna {vd.Nome} ({p.Nome})", op.Af.Sistema, dn, 0,
-                    new[] { new Ponto3(vd.X, vd.Y, zb), new Ponto3(vd.X, vd.Y, vd.CotaPontoM) }, vd.Id));
-                regs.Add(new RegistroPlano($"Registro de gaveta exclusivo - {vd.Nome}", "gaveta",
-                    new Ponto3(vd.X, vd.Y, Math.Max(zb - op.RegistroAbaixoDoBarrileteM, vd.CotaPontoM + 0.30)), vd.Id));
-                alertas.Add($"NBR 5626: '{vd.Nome}' ({p.Nome}) tem coluna exclusiva DN {dn.ToString("F0", PtBr)} mm direto do barrilete, com registro de gaveta próprio, sem dividir coluna com outro ponto.");
-                alertas.Add($"'{vd.Nome}' está a menos de 0,60 m do eixo da coluna: descida vertical direta até a válvula de descarga. Confira a ligação ao conector do vaso.");
+                // a coluna desce direto sobre o ponto da válvula de descarga: um único tubo vertical
+                segs.Add(new SegmentoTracado(nomeColuna, op.Af.Sistema, dn, 0, new[] { new Ponto3(vd.X, vd.Y, zb), new Ponto3(vd.X, vd.Y, zPe) }, vd.Id));
+                regs.Add(new RegistroPlano($"Registro de gaveta exclusivo - {vd.Nome}", "gaveta", new Ponto3(vd.X, vd.Y, zReg), vd.Id));
+                alertas.Add($"NBR 5626: '{vd.Nome}' ({p.Nome}) tem coluna exclusiva DN {dn.ToString("F0", PtBr)} mm direto do barrilete até o ponto da válvula, com registro de gaveta próprio.");
                 return;
             }
-            int ladoVd = vd.CotaPontoM < p.Ramal ? -1 : 1;        // a prumada da descarga não atravessa o plano do tronco do pavimento
-            double zRamal = PlanoCotas.AjustarParaPrumadas(p.Ramal + ladoVd * op.Af.DegrauCotaColunaM * (1 + p.PlanosVd.Count), new[] { vd.CotaPontoM }, p.Cota, cena.CotaForroM, out _,
-                op.Af.PernaMinimaInternaM, planosOcupadosM: p.PlanosVd.Append(p.Ramal), lado: ladoVd);
-            p.PlanosVd.Add(zRamal);
-            var fundo = new Ponto3(q.X, q.Y, zRamal);
-            segs.Add(new SegmentoTracado($"Descarga exclusiva - coluna {vd.Nome} ({p.Nome})", op.Af.Sistema, dn, 0, new[] { new Ponto3(q.X, q.Y, zb), fundo }, vd.Id));
-            regs.Add(new RegistroPlano($"Registro de gaveta exclusivo - {vd.Nome}", "gaveta",
-                new Ponto3(q.X, q.Y, Math.Max(zb - op.RegistroAbaixoDoBarrileteM, zRamal + 0.30)), vd.Id));
 
-            var (ex, ey) = EixoDominante(vd.X - q.X, vd.Y - q.Y);
-            var origem = new OrigemCena($"Coluna exclusiva {vd.Nome}", q.X, q.Y, zRamal, ex, ey);
-            var opVd = new OpcoesTracadoAF
+            // coluna na parede atrás do vaso, do barrilete até a altura do ponto; daí uma perna curta até o conector (no máximo uma curva no plano)
+            var pe = new Ponto3(q.X, q.Y, zPe);
+            segs.Add(new SegmentoTracado(nomeColuna, op.Af.Sistema, dn, 0, new[] { new Ponto3(q.X, q.Y, zb), pe }));
+            regs.Add(new RegistroPlano($"Registro de gaveta exclusivo - {vd.Nome}", "gaveta", new Ponto3(q.X, q.Y, zReg), vd.Id));
+
+            var c = new Ponto3(vd.X, vd.Y, zPe);
+            List<Ponto3> pts;
+            if (Math.Abs(q.NX) + Math.Abs(q.NY) > 1e-9) pts = PernaDescarga(c, pe, q.NX, q.NY, q.PernaNaParede);
+            else
             {
-                Cotas = op.Af.Cotas, Roteamento = op.Af.Roteamento, Sistema = op.Af.Sistema, DiametroMm = op.Af.DiametroMm,
-                OffsetLateralM = op.Af.OffsetLateralM, OffsetCotaM = op.Af.OffsetCotaM,
-                DistanciaSaidaOrigemM = SaidaSemPernaCurta(Math.Abs(ex) > 0 ? Math.Abs(vd.X - q.X) : Math.Abs(vd.Y - q.Y), op.Af.DistanciaSaidaOrigemM),
-                EspacamentoMinimoPrumadasM = op.Af.EspacamentoMinimoPrumadasM,
-                ToleranciaMesmaParedeM = op.Af.ToleranciaMesmaParedeM, AlinhamentoM = op.Af.AlinhamentoM, LarguraMaximaUM = op.Af.LarguraMaximaUM,
-                FolgaObstaculoM = op.Af.FolgaObstaculoM, AlcanceParedeM = op.Af.AlcanceParedeM, ParedePorAparelho = op.Af.ParedePorAparelho,
-                DiametroValvulaDescargaMm = op.Af.DiametroValvulaDescargaMm,
-                AfastamentoColunasM = 0.0,                       // a coluna já está no afastamento certo
-                DegrauCotaColunaM = op.Af.DegrauCotaColunaM,
-                CotaPlanoFixaM = zRamal, PernaMinimaPontaM = op.Af.PernaMinimaPontaM, PernaMinimaInternaM = op.Af.PernaMinimaInternaM
-            };
-            var plano = GeradorTracadoAguaFria.Gerar(cena with { Aparelhos = new[] { vd }, CotaPisoM = p.Cota, Origem = origem }, opVd);
-            foreach (var s in plano.Segmentos)
-                segs.Add(s with { Rotulo = s.Rotulo.StartsWith("Descarga exclusiva", StringComparison.Ordinal) ? $"{p.Nome} - {s.Rotulo}" : $"{p.Nome} - Descarga exclusiva - {s.Rotulo}" });
-            // o registro exclusivo já está no topo da coluna; os demais alertas do gerador seguem
-            foreach (var a in plano.Alertas.Where(a => !a.StartsWith("Plano horizontal", StringComparison.Ordinal))) alertas.Add($"{p.Nome}: {a}");
-            alertas.Add($"NBR 5626: '{vd.Nome}' ({p.Nome}) tem coluna exclusiva DN {dn.ToString("F0", PtBr)} mm direto do barrilete, com registro de gaveta próprio, sem dividir coluna com outro ponto.");
+                pts = new List<Ponto3> { c };
+                if (Math.Abs(vd.X - q.X) > 1e-3 && Math.Abs(vd.Y - q.Y) > 1e-3) pts.Add(new Ponto3(q.X, vd.Y, zPe));
+                pts.Add(pe);
+            }
+            segs.Add(new SegmentoTracado($"{p.Nome} - Descarga exclusiva - {vd.Nome}", op.Af.Sistema, dn, 0, pts, vd.Id));
+            alertas.Add($"NBR 5626: '{vd.Nome}' ({p.Nome}) tem coluna exclusiva DN {dn.ToString("F0", PtBr)} mm direto do barrilete, na parede atrás do vaso, com registro de gaveta próprio, sem dividir coluna com outro ponto.");
+        }
+
+        /// <summary>
+        /// Ponto da coluna exclusiva da válvula de descarga: no eixo da parede atrás do vaso, na projeção do conector ou deslocado ao longo
+        /// da parede (deslocamento zero ou ≥ 0,15 m). Cada candidato é testado em 3D contra o que já ocupa a parede — prumadas e pernas dos
+        /// demais aparelhos, o ramal do pavimento, a coluna compartilhada e as outras colunas de descarga com suas pernas — e só é aceito
+        /// se nada passar a menos de 1 cm entre as superfícies dos tubos. A perna até o vaso corre dentro da parede (preferida) ou, se
+        /// cruzar algo, à frente dela.
+        /// </summary>
+        private static (double X, double Y, double NX, double NY, bool NaParede) PosicaoColunaDescarga(AparelhoCena vd, Piso p, CenaHidraulica cena, OpcoesMultiPiso op,
+            List<Parada> paradas, List<(Ponto3 A, Ponto3 B, double R)> ocupacao, double zb, List<string> alertas)
+        {
+            var paredes = cena.Paredes.Where(w => w.ZMaxM >= p.Cota && w.ZMinM <= p.Cota + 1.5).ToList();
+            var proj = ProjetorParede.Projetar(vd.X, vd.Y, vd.CotaPontoM, paredes, op.Af.AlcanceParedeM, direcaoPreferida: (vd.DirX, vd.DirY));
+            double gap = Math.Max(op.Af.EspacamentoMinimoPrumadasM, op.Af.PernaMinimaInternaM);
+            double rVd = Math.Max(op.Af.DiametroValvulaDescargaMm, RegraDescarga.DnMinimoValvulaMm) / 2000.0;
+            var basesPiso = p.Outros.Count > 0 ? GeradorTracadoAguaFria.BasesDasPrumadas(cena with { Aparelhos = p.Outros, CotaPisoM = p.Cota }, op.Af) : Array.Empty<(double X, double Y)>();
+            if (proj == null) return (vd.X, vd.Y, 0, 0, true);
+
+            double nx = proj.NormalX, ny = proj.NormalY, tx = -ny, ty = nx;
+            var conector = new Ponto3(vd.X, vd.Y, vd.CotaPontoM);
+            bool Livre(IEnumerable<(Ponto3 A, Ponto3 B)> geo)
+                => geo.All(g => ocupacao.All(o => VerificadorColisoes.DistanciaSegmentos(g.A, g.B, o.A, o.B, out _) - rVd - o.R >= 0.02 - 1e-9));
+
+            // conector colado na parede (perna < 0,15 m até o eixo): a coluna desce direto sobre o ponto, sem perna horizontal curta
+            double perpConector = (vd.X - proj.X) * nx + (vd.Y - proj.Y) * ny;
+            if (perpConector < ComprimentoMinimoTrecho.MinimoM
+                && !paradas.Any(o => Dist(o.X, o.Y, vd.X, vd.Y) < gap - 1e-9) && !basesPiso.Any(b => Dist(b.X, b.Y, vd.X, vd.Y) < gap - 1e-9)
+                && Livre(new[] { (new Ponto3(vd.X, vd.Y, zb), conector) }))
+                return (vd.X, vd.Y, 0, 0, true);
+
+            for (int k = 0; k <= 120; k++)
+                foreach (int sinal in k == 0 ? new[] { 1 } : new[] { 1, -1 })
+                {
+                    double cAl = sinal * k * 0.05;
+                    if (k > 0 && Math.Abs(cAl) < ComprimentoMinimoTrecho.MinimoM - 1e-9) continue;   // deslocamento zero ou ≥ 0,15 m
+                    double x = proj.X + tx * cAl, y = proj.Y + ty * cAl;
+                    if (paradas.Any(o => Dist(o.X, o.Y, x, y) < gap - 1e-9) || basesPiso.Any(b => Dist(b.X, b.Y, x, y) < gap - 1e-9)) continue;
+                    var pe = new Ponto3(x, y, vd.CotaPontoM);
+                    var coluna = (new Ponto3(x, y, zb), pe);
+                    foreach (bool naParede in new[] { true, false })
+                    {
+                        var perna = PernaDescarga(conector, pe, nx, ny, naParede);
+                        var geo = new List<(Ponto3, Ponto3)> { coluna };
+                        for (int i = 1; i < perna.Count; i++) geo.Add((perna[i - 1], perna[i]));
+                        // a 1ª perna sai do próprio conector: não conta o encosto no aparelho
+                        if (!Livre(geo)) continue;
+                        return (x, y, nx, ny, naParede);
+                    }
+                }
+            alertas.Add($"'{vd.Nome}': não houve ponto livre na parede para a coluna exclusiva; ela desce na projeção do vaso. Confira cruzamentos.");
+            return (proj.X, proj.Y, nx, ny, true);
+        }
+
+        /// <summary>Perna da coluna da descarga até o conector, na altura do ponto: dentro da parede (sai perpendicular do conector e corre no eixo) ou à frente dela.</summary>
+        private static List<Ponto3> PernaDescarga(Ponto3 conector, Ponto3 pe, double nx, double ny, bool naParede)
+        {
+            var pts = new List<Ponto3> { conector };
+            double ddx = conector.X - pe.X, ddy = conector.Y - pe.Y;
+            double perp = ddx * nx + ddy * ny, along = ddx * -ny + ddy * nx;
+            if (Math.Abs(along) > 1e-3 && Math.Abs(perp) > 1e-3)
+                pts.Add(naParede ? new Ponto3(pe.X + -ny * along, pe.Y + nx * along, pe.Z) : new Ponto3(pe.X + nx * perp, pe.Y + ny * perp, pe.Z));
+            pts.Add(pe);
+            return pts;
+        }
+
+        private const double SaidaMinimaM = 0.30;
+
+        /// <summary>Peças retas (3D) de um trecho, com o raio do tubo.</summary>
+        private static IEnumerable<(Ponto3 A, Ponto3 B, double R)> Pecas(SegmentoTracado s)
+        {
+            for (int i = 1; i < s.Pontos.Count; i++) yield return (s.Pontos[i - 1], s.Pontos[i], s.DiametroMm / 2000.0);
+        }
+
+        /// <summary>A coluna compartilhada não pode cair sobre uma coluna exclusiva de válvula de descarga.</summary>
+        private static bool LongeDasColunasVd(List<Parada> paradas, Parada propria, double x, double y, OpcoesMultiPiso op)
+        {
+            double gap = Math.Max(op.Af.EspacamentoMinimoPrumadasM, op.Af.PernaMinimaInternaM);
+            return paradas.Where(o => o.Vd != null && !ReferenceEquals(o, propria)).All(o => Dist(o.X, o.Y, x, y) >= gap - 1e-9);
         }
 
         /// <summary>Saída da coluna até o aparelho: nenhuma das duas pernas horizontais pode ficar abaixo de 0,15 m.</summary>
@@ -472,6 +546,39 @@ namespace BahrHidro.Core.Routing
             pts.Add(new Ponto3(f.X + px, f.Y + py, a.Z));
             pts.Add(b);
             return pts;
+        }
+
+        /// <summary>Linha comum a todas as colunas (todas a menos de 1 cm dela), ou null.</summary>
+        private static (double OX, double OY, double UX, double UY)? LinhaComum(List<Parada> paradas)
+        {
+            var a = paradas[0];
+            var b = paradas.Skip(1).OrderByDescending(q => Dist(a.X, a.Y, q.X, q.Y)).First();
+            double l = Dist(a.X, a.Y, b.X, b.Y);
+            if (l < 0.10) return null;
+            double ux = (b.X - a.X) / l, uy = (b.Y - a.Y) / l;
+            if (Math.Abs(ux) > 1e-6 && Math.Abs(uy) > 1e-6 && Math.Abs(Math.Abs(ux) - 1) > 1e-6 && Math.Abs(Math.Abs(uy) - 1) > 1e-6) return null;  // só linhas ortogonais
+            foreach (var q in paradas)
+                if (Math.Abs(-(q.X - a.X) * uy + (q.Y - a.Y) * ux) > 0.01) return null;
+            return (a.X, a.Y, ux, uy);
+        }
+
+        /// <summary>Remove vértices em linha reta (o tubo segue reto: não há conexão a criar ali).</summary>
+        private static List<Ponto3> SemColineares(List<Ponto3> pts)
+        {
+            var r = new List<Ponto3>();
+            foreach (var p in pts)
+            {
+                r.Add(p);
+                while (r.Count >= 3)
+                {
+                    var a = r[^3]; var b = r[^2]; var c = r[^1];
+                    double abx = b.X - a.X, aby = b.Y - a.Y, abz = b.Z - a.Z, bcx = c.X - b.X, bcy = c.Y - b.Y, bcz = c.Z - b.Z;
+                    double cx = aby * bcz - abz * bcy, cy = abz * bcx - abx * bcz, cz = abx * bcy - aby * bcx;
+                    bool mesmoSentido = abx * bcx + aby * bcy + abz * bcz > 0;
+                    if (Math.Sqrt(cx * cx + cy * cy + cz * cz) < 1e-9 && mesmoSentido) r.RemoveAt(r.Count - 2); else break;
+                }
+            }
+            return r;
         }
 
         private static Ponto3 CantoOrtogonal(Ponto3 a, Ponto3 b)

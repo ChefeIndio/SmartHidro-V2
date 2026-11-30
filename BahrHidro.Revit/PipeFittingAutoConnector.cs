@@ -208,6 +208,10 @@ namespace BahrHidro.Revit
                                 double angle = cA.CoordinateSystem.BasisZ.AngleTo(cB.CoordinateSystem.BasisZ);
                                 if (angle > 0.03 && angle < Math.PI - 0.03)
                                 {
+                                    // joelho entre bitolas diferentes (ex.: coluna DN32 → ramal DN25): a família comercial de joelho não tem
+                                    // redução e o Revit a "conserta" apagando a peça ("Can't create surface of revolution"). O joelho sai
+                                    // no maior diâmetro; o dimensionamento depois troca as bitolas com as peças certas.
+                                    if (Math.Abs(cA.Radius - cB.Radius) > 0.001) IgualarDiametros(doc, cA, cB);
                                     try
                                     {
                                         doc.Create.NewElbowFitting(cA, cB);
@@ -282,14 +286,12 @@ namespace BahrHidro.Revit
                                     var cHost2 = GetClosestOpenEnd(splitPipe, proj.XYZPoint, tolFeet);
                                     if (cHost1 != null && cHost2 != null)
                                     {
-                                        try
-                                        {
-                                            doc.Create.NewTeeFitting(cHost1, cHost2, cBranch);
+                                        if (ConstrutorRedeRevit.TentarTe(doc, cHost1, cHost2, cBranch, igualarDiametros: false)
+                                            || ConstrutorRedeRevit.TentarTe(doc, cHost1, cHost2, cBranch, igualarDiametros: true))
                                             connectedCount++;
-                                        }
-                                        catch (System.Exception exTe)
+                                        else
                                         {
-                                            RelatorioOperacao.Registrar(exTe, "Tê não criado: a derivação ficou com a ponta livre (ligar direto desfaria o traçado)", branch.Id);
+                                            RelatorioOperacao.RegistrarAviso("Tê não criado: a derivação ficou com a ponta livre (ligar direto desfaria o traçado). Verifique o tê nas Preferências de Roteamento do tipo de tubo.", branch.Id);
                                             try { cHost1.ConnectTo(cHost2); connectedCount++; } catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }   // só a corrida (colinear)
                                         }
                                         break;
@@ -303,6 +305,25 @@ namespace BahrHidro.Revit
             }
 
             return connectedCount;
+        }
+
+        /// <summary>Põe os dois tubos no maior diâmetro (antes de criar um joelho entre eles).</summary>
+        private static void IgualarDiametros(Document doc, Connector a, Connector b)
+        {
+            try
+            {
+                var tubos = new[] { a.Owner, b.Owner }.OfType<Pipe>().ToList();
+                if (tubos.Count < 2) return;
+                double maior = tubos.Max(t => t.get_Parameter(BuiltInParameter.RBS_PIPE_DIAMETER_PARAM)?.AsDouble() ?? 0);
+                foreach (var t in tubos)
+                {
+                    var dp = t.get_Parameter(BuiltInParameter.RBS_PIPE_DIAMETER_PARAM);
+                    if (dp != null && !dp.IsReadOnly && maior > 0 && Math.Abs(dp.AsDouble() - maior) > 1e-6) dp.Set(maior);
+                }
+                doc.Regenerate();
+                RelatorioOperacao.RegistrarAviso("Joelho entre bitolas diferentes criado no maior diâmetro (a família não tem redução); o dimensionamento ajusta as bitolas.", a.Owner.Id);
+            }
+            catch (System.Exception ex) { RelatorioOperacao.Registrar(ex, "Igualar diâmetros no joelho"); }
         }
 
         public sealed record ProblemaConexao(ElementId Id, string Motivo);

@@ -36,8 +36,11 @@ namespace BahrHidro.Core.Routing
                 double rep = media;
                 var fixoNoGrupo = f.Where(x => x >= v[i] - tol && x <= v[j] + tol).OrderBy(x => Math.Abs(x - media)).ToList();
                 if (fixoNoGrupo.Count > 0) rep = fixoNoGrupo[0];
+                // dois valores fixos distintos no grupo (ex.: pés de prumada a 4 mm um do outro): fundir moveria um pé e a prumada
+                // sairia inclinada; o grupo fica como está
+                if (fixoNoGrupo.Select(x => Math.Round(x, 6)).Distinct().Count() > 1) rep = double.NaN;
                 // um grupo só se funde se TODO o grupo cabe na tolerância em torno do representante
-                representantes.Add((v[i], v[j], (v[j] - v[i] <= 2 * tol) ? rep : double.NaN));
+                representantes.Add((v[i], v[j], (v[j] - v[i] <= 2 * tol) && !double.IsNaN(rep) ? rep : double.NaN));
                 i = j + 1;
             }
             return x =>

@@ -59,9 +59,11 @@ public class DecisoesIaTests
         var sem = GeradorTracadoAguaFria.Gerar(cena, new OpcoesTracadoAF());
         var com = GeradorTracadoAguaFria.Gerar(cena, new OpcoesTracadoAF { ParedePorAparelho = new Dictionary<string, string> { ["1"] = "O" } });
         bool Tem(PlanoDeTracado pl, double x, double y) => pl.Segmentos.SelectMany(q => q.Pontos).Any(pt => Math.Abs(pt.X - x) < 0.01 && Math.Abs(pt.Y - y) < 0.01);
-        // parede sul: o ramal corre paralelo a ela (em y=0,5) quando a parede é a oeste; com a sul, sobe pela parede oeste (x=0,5)
-        Assert.NotEqual(Tem(sem, 0.5, 3.0), Tem(com, 0.5, 3.0));
-        Assert.True(Tem(com, 4.8, 0.5) || Tem(sem, 4.8, 0.5));
+        // o pé da prumada vai para a parede escolhida: sul → (0,5; 0) ; oeste (sugerida) → (0; 0,5)
+        Assert.True(Tem(sem, 0.5, 0.0));
+        Assert.False(Tem(sem, 0.0, 0.5));
+        Assert.True(Tem(com, 0.0, 0.5));
+        Assert.False(Tem(com, 0.5, 0.0));
     }
 
     [Fact]

@@ -38,3 +38,29 @@ public class ClassificadorRegistroTests
         Assert.True(ClassificadorRegistro.Pontuacao("Gerpex LBP", "Under plaster valve with handwheel", true) > 0);
     }
 }
+
+/// <summary>v6.2: o "registro" genérico (base de registro de chuveiro) nunca entra como registro de gaveta do barrilete/coluna.</summary>
+public class ClassificadorRegistroV62Tests
+{
+    [Theory]
+    [InlineData("Registro", "25 mm")]
+    [InlineData("AmancoWavin_AcessóriosdeTubulação_ÁguaFriaSoldávelRegistro", "25")]
+    [InlineData("Registro Base", "3/4")]
+    [InlineData("Registro de chuveiro", "25")]
+    [InlineData("Registro de pressão Deca", "25")]
+    public void Registro_Generico_Ou_De_Chuveiro_Nao_Vira_Gaveta(string familia, string tipo)
+        => Assert.Equal(-1, ClassificadorRegistro.Pontuacao(familia, tipo, false));
+
+    [Theory]
+    [InlineData("Registro", "25 mm")]
+    [InlineData("Registro de pressão Deca", "25")]
+    public void Registro_Generico_Ainda_Serve_Para_O_Chuveiro(string familia, string tipo)
+        => Assert.True(ClassificadorRegistro.Pontuacao(familia, tipo, true) > 0);
+
+    [Theory]
+    [InlineData("AmancoWavin_AcessóriosdeTubulação_ÁguaFriaSoldávelRegistrodeGaveta", "25")]
+    [InlineData("Registro de esfera VS", "32")]
+    [InlineData("Válvula de bloqueio", "40")]
+    public void Gaveta_Explicita_Continua_Reconhecida(string familia, string tipo)
+        => Assert.True(ClassificadorRegistro.Pontuacao(familia, tipo, false) > 0);
+}

@@ -91,3 +91,37 @@ Formato das melhorias: *Hoje o SmartHidro faz X → o produto de referência faz
 ## Atualização final (v6.1) — B5
 - Botão "Localizar ponto crítico no Revit" no parecer técnico: seleciona no modelo o "Tubo NN" da ocorrência mais grave (ponto → trecho que chega nele). Seleção por linha da tabela de trechos já existia.
 - Continuam pendentes: A8 (migrar 3 roteadores legados para o Core), B8 (escalonamento automático de cotas), B3 (tabela K/Leq por família), B4 (otimização de custo), confirmação da NBR 10844, e validação dentro do Revit (nada foi executado no Revit).
+
+## v6.2 — correções do teste no Revit (banheiros geminados) e polimento do traçado
+
+Defeitos relatados (relatório de operação com 24 ocorrências): tê não criado, transação revertida, tubos sobrepostos, registro de chuveiro no lugar do registro de gaveta, tubo terminando no nada, tubo da caixa d'água sem ligar no resto.
+
+| Defeito | Causa raiz | Correção | Arquivo |
+|---|---|---|---|
+| Vasos dos dois lados da mesma parede sobrepostos ("5 pontas em vez de 3") | As prumadas eram alinhadas por lado da parede: os dois vasos caíam no MESMO ponto do eixo | Aparelhos dos dois lados dividem a linha de prumadas e o espaçamento de 0,15 m | `GeradorTracadoAguaFria.AlinharPrumadas` |
+| Aparelho do outro lado da coluna sem rede / tubo solto | O pé da coluna aceitava um único ramal | Pé de coluna (e prumada) aceita 2º ramal alinhado ao 1º → tê de corrida reta; tê marcado no pé | `ArvoreSteiner.PodeReceberJuncao`, `GerarArvore` |
+| Barrilete cruzando e sobrepondo a si mesmo; tubo da caixa sem ligar | Barrilete em "cadeia" de coluna em coluna, com voltas em U para sair de cada tê no mesmo sentido | Barrilete em árvore de Steiner na cota do barrilete; não volta sobre a saída da caixa; não raspa em topo de coluna | `RoteadorBarrilete` (novo) |
+| "Jogos" de poucos cm entre joelhos ("Line is too short") | A busca aceitava curva colada em outra conexão | A busca só cria conexão a ≥ 0,15 m da anterior (estado com comprimento restante) | `OpcoesRoteamento.TrechoMinimoEntreConexoesM`, `ArvoreSteiner.Buscar` |
+| Ramal passando por cima do conector/perna de outro aparelho | Nada protegia o entorno das prumadas e das pernas no plano | Arestas que raspam numa prumada (sem terminar nela) e nas pernas no plano são bloqueadas | `GradeHanan.BloquearArestasPerto` |
+| Coluna de válvula de descarga do lado errado da parede | Colunas afastadas só em X a partir do shaft, alternando lados | Coluna exclusiva no eixo da parede atrás do próprio vaso, testada em 3D contra todos os ramais já traçados (de todos os pavimentos) | `GeradorTracadoMultiPiso.PosicaoColunaDescarga` |
+| Coluna de um pavimento cruzando ramal do pavimento de cima | Ramais não sabiam das colunas que atravessam o pavimento | Colunas das outras paradas viram obstáculo dos ramais | `GeradorTracadoMultiPiso` |
+| Registro "de chuveiro" no barrilete/coluna | "Registro" genérico pontuava 80 como gaveta | Gaveta exige nome explícito (gaveta/gate, esfera/ball, bloqueio, embutido com volante); "Registro" sem tipo é tratado como registro de pressão | `ClassificadorRegistro` |
+| Registro que quebrava o tubo e deixava ponta solta | Inserção sem desfazer em caso de falha | Inserção em subtransação; só fica se os dois lados ficarem ligados | `RevitAutoRouter.TryInsertValveOnPipe` |
+| "failed to insert tee" / "Can't create surface of revolution" | Tê e joelho entre bitolas diferentes (catálogo sem peça de redução) | Tê: tenta normal e, se falhar, com os 3 tubos no maior diâmetro (subtransação); joelho entre bitolas diferentes sai no maior diâmetro | `ConstrutorRedeRevit.TentarTe`, `PipeFittingAutoConnector` |
+| Coluna exclusiva ligada pela ponta errada | O construtor ligava sempre o início do trecho ao aparelho | Liga a ponta mais perto do conector do aparelho | `RevitAutoRouter` |
+| Descida curta da origem até o plano | A cota da origem não entrava no ajuste do plano | Origem entra no ajuste (descida zero ou ≥ 0,15 m) | `GeradorTracadoAguaFria` |
+| Prumada inclinada por 4 mm | Pós-processamento fundia dois pés de prumada vizinhos | Dois valores fixos distintos nunca se fundem | `PosProcessadorTracado` |
+
+**Auditoria topológica (novo):** `AuditorPlanoTracado` confere, antes de ir ao Revit, pontas soltas, mais de 3 pontas num ponto, tê sem corrida reta, tê previsto sem 3 pontas, sobreposição, cruzamento fora de conexão e pedaço curto. Roda no Revit antes da criação (aparece no log e no relatório) e serve de oráculo nos testes.
+
+**Simulação ("rodar o Smart Hidro" sem Revit):** 300 casas sorteadas (1–2 pavimentos, 1–3 ambientes, 1–4 aparelhos por ambiente, caixa em posição aleatória).
+
+| Versão | Planos com algum defeito topológico |
+|---|---|
+| v6.1 (multi-pavimento, caixa clicada) | 117 de 300 (39%) |
+| v6.2 (multi-pavimento, caixa clicada) | 14 de 300 (4,7%) |
+| v6.2 (pavimento único com origem, sem válvula de descarga) | 3 de 300 (1%) |
+
+Restam: alguns pedaços < 0,15 m em ramais com aparelhos muito próximos, raros cruzamentos e aparelhos sem caminho (estes geram alerta "trace manualmente"). **Pavimento único com válvula de descarga (sem caixa clicada)** continua fraco — as colunas exclusivas "ao lado da origem" cruzam ramais; use o modo caixa d'água, que tem a coluna atrás do vaso.
+
+**Não validado no Revit 2026.** Tudo acima foi verificado no Core (493 testes) e na simulação; a parte do Revit (subtransações, tê/joelho no maior diâmetro, ligação ao aparelho) compila, mas precisa ser conferida no modelo.

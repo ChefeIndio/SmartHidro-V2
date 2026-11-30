@@ -17,7 +17,7 @@ namespace BahrHidro.Core.Routing
         /// <summary>Espaçamento do preenchimento uniforme da grade, além das coordenadas-chave (m).</summary>
         public double PassoPreenchimentoM { get; init; } = 50.0;
         /// <summary>Coordenadas-chave mais próximas que isto contam como uma só (m).</summary>
-        public double ToleranciaChaveM { get; init; } = 0.01;
+        public double ToleranciaChaveM { get; init; } = 0.0005;
         /// <summary>Penalidade de cada curva de 90°, em metros equivalentes de tubo (evita zigue-zague).</summary>
         public double CustoCurvaM { get; init; } = 1.5;
         /// <summary>Multiplicador de custo de trecho dentro da faixa de uma parede (paralelo a ela). Menor que 1 = desconto.</summary>
@@ -28,6 +28,11 @@ namespace BahrHidro.Core.Routing
         public double CustoAtravessarParedeM { get; init; } = 4.0;
         /// <summary>Limite de nós da grade; acima disso o passo de preenchimento cresce.</summary>
         public int MaxNos { get; init; } = 40000;
+        /// <summary>
+        /// Menor tubo entre duas conexões (curva, tê, prumada) que a busca aceita criar (m). Zero = sem restrição.
+        /// Evita os "jogos" de poucos centímetros entre joelhos que o Revit recusa ("Line is too short").
+        /// </summary>
+        public double TrechoMinimoEntreConexoesM { get; init; } = ComprimentoMinimoTrecho.MinimoM;
     }
 
     /// <summary>
@@ -59,6 +64,32 @@ namespace BahrHidro.Core.Routing
         /// <summary>Libera um nó (aparelho/origem sempre são alcançáveis, mesmo dentro da folga de um obstáculo).</summary>
         public void Liberar(int no) => _bloqueado[no] = false;
         public byte ParedeNo(int no) => _paredeNo[no];
+
+        /// <summary>
+        /// Bloqueia toda aresta que passa a menos de <paramref name="raio"/> do ponto sem terminar nele: um tubo pode CHEGAR à prumada/coluna
+        /// (ou passar reto por ela), mas não raspar nela. Antes o barrilete corria a 3 cm do topo de uma coluna e a atravessava.
+        /// </summary>
+        public void BloquearArestasPerto(Ponto2 p, double raio)
+        {
+            for (int iu = 0; iu < NU; iu++)
+                for (int iv = 0; iv < NV; iv++)
+                {
+                    int no = No(iu, iv);
+                    if (iu + 1 < NU && !Toca(Us[iu], Vs[iv], Us[iu + 1], Vs[iv], p) && DistSeg(Us[iu], Vs[iv], Us[iu + 1], Vs[iv], p) < raio) _multU[no] = double.PositiveInfinity;
+                    if (iv + 1 < NV && !Toca(Us[iu], Vs[iv], Us[iu], Vs[iv + 1], p) && DistSeg(Us[iu], Vs[iv], Us[iu], Vs[iv + 1], p) < raio) _multV[no] = double.PositiveInfinity;
+                }
+        }
+
+        private static bool Toca(double au, double av, double bu, double bv, Ponto2 p)
+            => (Math.Abs(au - p.U) < 1e-6 && Math.Abs(av - p.V) < 1e-6) || (Math.Abs(bu - p.U) < 1e-6 && Math.Abs(bv - p.V) < 1e-6);
+
+        private static double DistSeg(double au, double av, double bu, double bv, Ponto2 p)
+        {
+            double dx = bu - au, dy = bv - av, l2 = dx * dx + dy * dy;
+            double t = l2 < 1e-12 ? 0 : Math.Clamp(((p.U - au) * dx + (p.V - av) * dy) / l2, 0, 1);
+            double ex = au + t * dx - p.U, ey = av + t * dy - p.V;
+            return Math.Sqrt(ex * ex + ey * ey);
+        }
 
         /// <summary>Nó exatamente sobre o ponto (dentro da tolerância) ou -1.</summary>
         public int NoExato(Ponto2 p)
@@ -230,7 +261,8 @@ namespace BahrHidro.Core.Routing
         private static readonly int[] DIu = { 1, -1, 0, 0 };
         private static readonly int[] DIv = { 0, 0, 1, -1 };
 
-        public static ArvoreRoteada Construir(GradeHanan g, Ponto2 raiz, IReadOnlyList<(string Id, Ponto2 P)> terminais, OpcoesRoteamento? op = null)
+        /// <param name="direcaoProibidaNaRaiz">Direção (0=+U, 1=−U, 2=+V, 3=−V) em que nenhum trecho pode sair da raiz (ex.: de volta sobre a saída da caixa).</param>
+        public static ArvoreRoteada Construir(GradeHanan g, Ponto2 raiz, IReadOnlyList<(string Id, Ponto2 P)> terminais, OpcoesRoteamento? op = null, int direcaoProibidaNaRaiz = -1)
         {
             op ??= new OpcoesRoteamento();
             int noRaiz = g.NoExato(raiz);
@@ -266,7 +298,7 @@ namespace BahrHidro.Core.Routing
                     continue;
                 }
 
-                var caminho = Buscar(g, t.No, naArvore, grau, temPrumada, op);
+                var caminho = Buscar(g, t.No, naArvore, grau, mascara, temPrumada, op, noRaiz, direcaoProibidaNaRaiz);
                 if (caminho == null) { falhas.Add(t.Id); ramos.Add(new RamoRoteado(t.Id, Array.Empty<Ponto2>(), false)); continue; }
 
                 for (int i = 0; i < caminho.Count; i++)
@@ -286,34 +318,49 @@ namespace BahrHidro.Core.Routing
             return new ArvoreRoteada(ramos, falhas);
         }
 
-        private static bool PodeReceberJuncao(int no, int[] grau, bool[] temPrumada)
-            => temPrumada[no] ? grau[no] == 0 : grau[no] >= 1 && grau[no] <= 2;
-
-        private static List<int>? Buscar(GradeHanan g, int origem, bool[] naArvore, int[] grau, bool[] temPrumada, OpcoesRoteamento op)
+        /// <summary>
+        /// Nó comum: recebe junção se já tem 1 ou 2 trechos (vira tê). Nó de prumada (aparelho ou pé de coluna): o 1º trecho chega
+        /// livremente (cotovelo) e um 2º só se chegar ALINHADO ao 1º, pelo lado oposto: a prumada vira a derivação de um tê de corrida
+        /// reta (montável). Antes o pé da coluna aceitava um único ramal e os aparelhos do outro lado ficavam sem rede.
+        /// </summary>
+        private static bool PodeReceberJuncao(int no, int dirChegada, int[] grau, byte[] mascara, bool[] temPrumada)
         {
-            int nEst = g.NumNos * 5;
+            if (!temPrumada[no]) return grau[no] >= 1 && grau[no] <= 2;
+            if (grau[no] == 0) return true;
+            return grau[no] == 1 && dirChegada < 4 && mascara[no] == (byte)(1 << dirChegada);
+        }
+
+        private static List<int>? Buscar(GradeHanan g, int origem, bool[] naArvore, int[] grau, byte[] mascara, bool[] temPrumada, OpcoesRoteamento op, int noRaiz = -1, int proibida = -1)
+        {
+            // estado = (nó, direção de chegada, centímetros que ainda faltam para poder criar outra conexão)
+            int cheio = (int)Math.Ceiling(Math.Max(0, op.TrechoMinimoEntreConexoesM) * 100 - 1e-6);
+            int B = cheio + 1;
+            int nEst = g.NumNos * 5 * B;
             var dist = new double[nEst];
             var pai = new int[nEst];
             Array.Fill(dist, double.PositiveInfinity);
             Array.Fill(pai, -1);
+            int Est(int no, int dir, int rem) => (no * 5 + dir) * B + rem;
 
             var fila = new PriorityQueue<int, double>();
-            int s0 = origem * 5 + 4;
+            int s0 = Est(origem, 4, cheio);
             dist[s0] = 0;
             fila.Enqueue(s0, 0);
 
             while (fila.TryDequeue(out int est, out double d))
             {
                 if (d > dist[est]) continue;
-                int no = est / 5, dirIn = est % 5;
+                int rem = est % B, nd5 = est / B, no = nd5 / 5, dirIn = nd5 % 5;
 
-                if (no != origem && naArvore[no] && PodeReceberJuncao(no, grau, temPrumada))
+                if (no != origem && naArvore[no] && PodeReceberJuncao(no, dirIn, grau, mascara, temPrumada)
+                    && rem == 0 && (cheio == 0 || BracosLongos(g, no, naArvore, grau, mascara, temPrumada, noRaiz, op.TrechoMinimoEntreConexoesM)))
                 {
                     var caminho = new List<int>();
-                    for (int e = est; e != -1; e = pai[e]) caminho.Add(e / 5);
+                    for (int e = est; e != -1; e = pai[e]) caminho.Add(e / B / 5);
                     caminho.Reverse();
                     return caminho; // do terminal até a junção
                 }
+                if (no != origem && naArvore[no]) continue;   // nó da árvore que não aceitou a junção: não atravessa
 
                 var (iu, iv) = g.Indices(no);
                 for (int dir = 0; dir < 4; dir++)
@@ -322,18 +369,21 @@ namespace BahrHidro.Core.Routing
                     if (ju < 0 || jv < 0 || ju >= g.NU || jv >= g.NV) continue;
                     int viz = g.No(ju, jv);
                     if (g.Bloqueado(viz)) continue;
-                    if (naArvore[viz] && !PodeReceberJuncao(viz, grau, temPrumada)) continue;
+                    if (naArvore[viz] && !PodeReceberJuncao(viz, dir, grau, mascara, temPrumada)) continue;
+                    if (viz == noRaiz && proibida >= 0 && (dir ^ 1) == proibida) continue;   // chegaria à raiz pelo lado proibido
 
                     if (dirIn != 4 && dir == (dirIn ^ 1)) continue; // meia-volta nunca ajuda
+                    bool curva = dirIn != 4 && dirIn != dir;
+                    if (curva && rem > 0) continue;                 // curva colada na conexão anterior: tubo curto demais
 
                     // nós de prumada não admitem curva (tê de prumada precisa de trecho reto)
-                    if (temPrumada[no] && no != origem && dirIn != 4 && dirIn != dir) continue;
+                    if (temPrumada[no] && no != origem && curva) continue;
 
                     double mult = g.Mult(iu, iv, dir);
                     if (double.IsPositiveInfinity(mult)) continue;
                     double comp = dir < 2 ? Math.Abs(g.Us[ju] - g.Us[iu]) : Math.Abs(g.Vs[jv] - g.Vs[iv]);
                     double custo = comp * mult;
-                    if (dirIn != 4 && dirIn != dir) custo += op.CustoCurvaM;
+                    if (curva) custo += op.CustoCurvaM;
 
                     // atravessar parede: toda aresta perpendicular a uma parede que toca um nó da parede paga meia penalidade
                     // (entrar + sair = penalidade inteira, qualquer que seja o zigue-zague usado para contornar a regra).
@@ -343,12 +393,40 @@ namespace BahrHidro.Core.Routing
                     if (no != origem && (g.ParedeNo(no) & bitPerp) != 0) custo += meia;
                     if ((g.ParedeNo(viz) & bitPerp) != 0) custo += meia;
 
-                    int novo = viz * 5 + dir;
-                    double nd = d + custo;
-                    if (nd < dist[novo] - 1e-12) { dist[novo] = nd; pai[novo] = est; fila.Enqueue(novo, nd); }
+                    int cm = (int)Math.Round(comp * 100);
+                    int remNovo = curva ? Math.Max(0, cheio - cm) : Math.Max(0, rem - cm);
+                    // passar reto por uma prumada ainda não ligada: ela vira tê depois, então conta como conexão
+                    if (temPrumada[viz] && !naArvore[viz]) remNovo = cheio;
+
+                    int novo = Est(viz, dir, remNovo);
+                    double ndist = d + custo;
+                    if (ndist < dist[novo] - 1e-12) { dist[novo] = ndist; pai[novo] = est; fila.Enqueue(novo, ndist); }
                 }
             }
             return null;
+        }
+
+        /// <summary>Junção no nó: cada braço já existente até a próxima conexão (curva, tê, prumada) precisa ter o comprimento mínimo.</summary>
+        private static bool BracosLongos(GradeHanan g, int no, bool[] naArvore, int[] grau, byte[] mascara, bool[] temPrumada, int noRaiz, double minM)
+        {
+            for (int dir = 0; dir < 4; dir++)
+            {
+                if ((mascara[no] & (1 << dir)) == 0) continue;
+                double len = 0; int cur = no;
+                for (int guarda = 0; guarda < 100000; guarda++)
+                {
+                    var (iu, iv) = g.Indices(cur);
+                    int ju = iu + DIu[dir], jv = iv + DIv[dir];
+                    if (ju < 0 || jv < 0 || ju >= g.NU || jv >= g.NV) break;
+                    int viz = g.No(ju, jv);
+                    len += dir < 2 ? Math.Abs(g.Us[ju] - g.Us[iu]) : Math.Abs(g.Vs[jv] - g.Vs[iv]);
+                    bool reto = grau[viz] == 2 && (mascara[viz] == 0b0011 || mascara[viz] == 0b1100);
+                    if (temPrumada[viz] || viz == noRaiz || !reto) break;
+                    cur = viz;
+                }
+                if (len < minM - 1e-6) return false;
+            }
+            return true;
         }
 
         /// <summary>Remove nós intermediários colineares, mantendo só os vértices das curvas.</summary>
