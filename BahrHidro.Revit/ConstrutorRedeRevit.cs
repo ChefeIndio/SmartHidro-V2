@@ -31,7 +31,9 @@ namespace BahrHidro.Revit
             ElementId systemTypeId,
             ElementId pipeTypeId,
             ElementId levelId,
-            Func<SegmentoTracado, int, Pipe, string> identidade)
+            Func<SegmentoTracado, int, Pipe, string> identidade,
+            Func<double, ElementId>? nivelPorCotaFt = null,
+            Func<SegmentoTracado, ElementId?>? sistemaDoSegmento = null)
         {
             PipeFittingAutoConnector.EnsureElbowRoutingPreference(doc, pipeTypeId);
 
@@ -44,12 +46,20 @@ namespace BahrHidro.Revit
                 var seg = plano.Segmentos[s];
                 double diametroFt = UnitUtils.ConvertToInternalUnits(seg.DiametroMm, UnitTypeId.Millimeters);
                 var lista = new List<Pipe>();
-                for (int i = 1; i < seg.Pontos.Count; i++)
+                // comprimento mínimo de 0,15 m entre conexões: evita "Line is too short" quando o diâmetro aumenta depois
+                var pontos = PosProcessadorTracado.GarantirComprimentoMinimo(seg.Pontos);
+                int curtas = ComprimentoMinimoTrecho.Violacoes(pontos).Count;
+                if (curtas > 0)
+                    RelatorioOperacao.RegistrarAviso($"[Comprimento] '{seg.Rotulo}': {curtas} perna(s) < 0,15 m não puderam ser alongadas sem mover as pontas; o Revit pode recusar peças maiores nesses pontos.");
+                for (int i = 1; i < pontos.Count; i++)
                 {
-                    XYZ a = ParaXyz(seg.Pontos[i - 1]), b = ParaXyz(seg.Pontos[i]);
+                    XYZ a = ParaXyz(pontos[i - 1]), b = ParaXyz(pontos[i]);
                     if (a.DistanceTo(b) < MinSegmentoFt) continue;
 
-                    Pipe tubo = Pipe.Create(doc, systemTypeId, pipeTypeId, levelId, a, b);
+                    // multi-pavimento: cada tubo nasce no nível da sua cota mais baixa (reaproveita Floor3DAndRiserContinuityService)
+                    ElementId nivelTubo = nivelPorCotaFt != null ? nivelPorCotaFt(Math.Min(a.Z, b.Z)) : levelId;
+                    ElementId sistemaTubo = sistemaDoSegmento?.Invoke(seg) ?? systemTypeId;
+                    Pipe tubo = Pipe.Create(doc, sistemaTubo, pipeTypeId, nivelTubo, a, b);
                     Parameter? dia = tubo.get_Parameter(BuiltInParameter.RBS_PIPE_DIAMETER_PARAM);
                     if (dia != null && !dia.IsReadOnly && diametroFt > 0) dia.Set(diametroFt);
                     SmartHidroStorage.GravarIdentidade(tubo, identidade(seg, lista.Count, tubo));
@@ -64,6 +74,8 @@ namespace BahrHidro.Revit
 
             doc.Regenerate();
 
+            NomeacaoTubosRevit.AtribuirSequencialAosNovos(doc, todos);
+
             int tes = 0;
             foreach (var pontoTe in plano.PontosDeTe)
                 if (CriarTe(doc, todos, ParaXyz(pontoTe))) tes++;
@@ -77,7 +89,7 @@ namespace BahrHidro.Revit
             UnitUtils.ConvertToInternalUnits(p.Y, UnitTypeId.Meters),
             UnitUtils.ConvertToInternalUnits(p.Z, UnitTypeId.Meters));
 
-        private static bool CriarTe(Document doc, List<Pipe> tubos, XYZ ponto)
+        internal static bool CriarTe(Document doc, List<Pipe> tubos, XYZ ponto)
         {
             var pontas = new List<Connector>();
             foreach (var t in tubos)

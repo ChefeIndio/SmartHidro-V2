@@ -649,6 +649,29 @@
                                                 </ComboBox>
                                             </StackPanel>
                                         </Grid>
+
+                                        <TextBlock Text="Caixa d'Água e Distribuição entre Pavimentos" FontWeight="SemiBold" Margin="0,14,0,4" />
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button x:Name="BtnDefinirCaixaAgua" Content="Definir Ponto da Caixa d'Água ▾" Padding="10,6" Click="BtnDefinirCaixaAgua_Click">
+                                                <Button.ContextMenu>
+                                                    <ContextMenu>
+                                                        <MenuItem Header="Clicar Ponto no Revit" Tag="Clicar" Click="CaixaAguaMenu_Click" />
+                                                        <MenuItem Header="Usar Caixa Existente" Tag="Existente" Click="CaixaAguaMenu_Click" />
+                                                        <MenuItem Header="Automático" Tag="Automatico" Click="CaixaAguaMenu_Click" />
+                                                        <Separator />
+                                                        <MenuItem Header="Limpar (traçado de um pavimento)" Tag="Limpar" Click="CaixaAguaMenu_Click" />
+                                                    </ContextMenu>
+                                                </Button.ContextMenu>
+                                            </Button>
+                                            <TextBlock x:Name="TracadoCaixaAguaStatusText" Text="Caixa d'água não definida (traçado de um pavimento)" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" Foreground="#475569" />
+                                        </StackPanel>
+                                        <TextBlock Text="Distribuição entre Pavimentos" FontWeight="SemiBold" Margin="0,10,0,4" />
+                                        <ComboBox x:Name="TracadoDistribuicaoVerticalComboBox" SelectedIndex="0" Padding="6">
+                                            <ComboBoxItem Content="Automático (Por Alinhamento)" Tag="Automatico" />
+                                            <ComboBoxItem Content="Ramificar após Caixa (Colunas Independentes)" Tag="RamificacaoNoBarrilete" />
+                                            <ComboBoxItem Content="Coluna Única (Derivar no Piso 2 → Piso 1)" Tag="ColunaCompartilhadaDerivacao" />
+                                        </ComboBox>
+                                        <TextBlock Text="Válvula de descarga sempre sai em coluna exclusiva do barrilete (NBR 5626), em qualquer modo." FontSize="11" Foreground="#64748B" TextWrapping="Wrap" Margin="0,4,0,0" />
                                     </StackPanel>
                                 </Border>
 
@@ -798,7 +821,8 @@
                                 <StackPanel x:Name="HeaderActionsAguaFria" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
                                     <Button Content="Detectar Rede (3D)" Style="{StaticResource RevitActionButton}" Margin="0,0,6,0" Click="DetectarRedeAutoRevit_Click" />
                                     <Button Content="Apontar Início no 3D" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0" Click="ImportarRevit_Click" />
-                                    <Button Content="Aplicar Diâmetros no Revit" Style="{StaticResource RevitApplyButton}" Margin="0,0,6,0" Click="AplicarRevit_Click" />
+                                    <Button Content="Dimensionar e Aplicar Tudo" Style="{StaticResource RevitApplyButton}" Margin="0,0,6,0" Click="DimensionarEAplicarTudo_Click" ToolTip="Calcula a rede inteira de uma só vez e atualiza o Revit (diâmetros, marcas Tubo NN, conexões e tags)." />
+                                    <Button Content="Aplicar / Atualizar no Revit" Style="{StaticResource RevitApplyButton}" Margin="0,0,6,0" Click="AplicarRevit_Click" ToolTip="Aplica no Revit o último cálculo (inclui diâmetros editados na tabela)." />
                                     <Button Content="Esquema Vertical" Style="{StaticResource SecondaryButton}" Click="GerarEsquemaVertical_Click" />
                                     <Button x:Name="BtnPintarAuditoria3D" Content="Pintar 3D" Style="{StaticResource SecondaryButton}" Margin="6,0,0,0" Visibility="Collapsed" Click="PintarAuditoria3D_Click" />
                                     <Button x:Name="BtnLimparAuditoria3D" Content="Limpar Cores" Style="{StaticResource SecondaryButton}" Margin="6,0,0,0" Visibility="Collapsed" Click="LimparAuditoria3D_Click" />
@@ -914,16 +938,24 @@
                             
                             <StackPanel Margin="0,0,0,14">
                                 <TextBlock Text="Resultados por Trecho — Comparativo (De → Para), Impacto Hidráulico e Motivo Técnico (clique em um trecho para ajustar manualmente)" FontSize="13" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,6" />
-                                <DataGrid x:Name="ResultadosTrechosDataGrid" Height="230" AutoGenerateColumns="False" IsReadOnly="True" Background="White" SelectionMode="Single" SelectionChanged="ResultadosTrechosDataGrid_SelectionChanged" MaxHeight="230" VerticalScrollBarVisibility="Auto">
+                                <DataGrid x:Name="ResultadosTrechosDataGrid" Height="230" AutoGenerateColumns="False" IsReadOnly="False" CanUserAddRows="False" CanUserDeleteRows="False" Background="White" SelectionMode="Single" SelectionUnit="FullRow" SelectionChanged="ResultadosTrechosDataGrid_SelectionChanged" CellEditEnding="ResultadosTrechosDataGrid_CellEditEnding" MaxHeight="230" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
                                     <DataGrid.Columns>
-                                        <DataGridTextColumn Header="Trecho" Binding="{Binding Name}" Width="68" />
-                                        <DataGridTextColumn Header="Ligação" Binding="{Binding ConnectionDisplay}" Width="155" />
-                                        <DataGridTextColumn Header="Q (L/s)" Binding="{Binding FlowDisplay}" Width="62" />
-                                        <DataGridTextColumn Header="Ø Antigo" Binding="{Binding OriginalDiameterDisplay}" Width="72" />
-                                        <DataGridTextColumn Header="Ø Novo" Binding="{Binding DiameterDisplay}" Width="72" />
-                                        <DataGridTextColumn Header="Alteração" Binding="{Binding ChangeStatusDisplay}" Width="110" />
-                                        <DataGridTextColumn Header="O que mudou (V e ΔH)" Binding="{Binding ImpactDisplay}" Width="210" />
-                                        <DataGridTextColumn Header="Por que foi trocado (Motivo Técnico)" Binding="{Binding ReasonDisplay}" Width="*" />
+                                        <DataGridTextColumn Header="Tubo / Trecho" Binding="{Binding Name}" IsReadOnly="True" Width="96" />
+                                        <DataGridTextColumn Header="ElementId" Binding="{Binding ElementIdsDisplay}" IsReadOnly="True" Width="86" />
+                                        <DataGridTextColumn Header="Sistema" Binding="{Binding SystemDisplay}" IsReadOnly="True" Width="110" />
+                                        <DataGridTextColumn Header="Ligação" Binding="{Binding ConnectionDisplay}" IsReadOnly="True" Width="140" />
+                                        <DataGridTextColumn Header="Comp. (m)" Binding="{Binding LengthDisplay}" IsReadOnly="True" Width="66" />
+                                        <DataGridTextColumn Header="Q (L/s)" Binding="{Binding FlowDisplay}" IsReadOnly="True" Width="62" />
+                                        <DataGridTextColumn Header="ΣPesos" Binding="{Binding WeightDisplay}" IsReadOnly="True" Width="60" />
+                                        <DataGridTextColumn Header="V (m/s)" Binding="{Binding VelocityDisplay}" IsReadOnly="True" Width="62" />
+                                        <DataGridTextColumn Header="ΔH (mca)" Binding="{Binding HeadLossDisplay}" IsReadOnly="True" Width="70" />
+                                        <DataGridTextColumn Header="P jus. (mca)" Binding="{Binding PressureDisplay}" IsReadOnly="True" Width="76" />
+                                        <DataGridTextColumn Header="Ø Antigo" Binding="{Binding OriginalDiameterDisplay}" IsReadOnly="True" Width="72" />
+                                        <DataGridTextColumn Header="Ø Calculado" Binding="{Binding DiameterDisplay}" IsReadOnly="True" Width="78" />
+                                        <DataGridTextColumn Header="Ø Editável (mm) ✎" Binding="{Binding DiametroEditavel, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" IsReadOnly="False" Width="110" />
+                                        <DataGridTextColumn Header="Alteração" Binding="{Binding ChangeStatusDisplay}" IsReadOnly="True" Width="110" />
+                                        <DataGridTextColumn Header="O que mudou (V e ΔH)" Binding="{Binding ImpactDisplay}" IsReadOnly="True" Width="210" />
+                                        <DataGridTextColumn Header="Por que foi trocado (Motivo Técnico)" Binding="{Binding ReasonDisplay}" IsReadOnly="True" Width="*" />
                                     </DataGrid.Columns>
                                 </DataGrid>
                             </StackPanel>

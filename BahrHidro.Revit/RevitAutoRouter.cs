@@ -212,13 +212,17 @@ namespace BahrHidro.Revit
             // erro explícito em vez de tubos no pavimento errado.
             // ---------------------------------------------------------------------------------
             var pisosM = AgruparCotasDePiso(activePoints.Select(p => p.BaseZ), toleranciaM: 1.00);
-            if (pisosM.Count > 1)
+            // Caixa d'água → Piso 2 → Piso 1: vários pavimentos (ou caixa definida pelo usuário) usam o gerador multi-piso do Core.
+            bool pedidoAguaQuente = string.Equals(request.DisciplineMode, "HotWater", StringComparison.OrdinalIgnoreCase);
+            bool usarMultiPiso = request.UsarMotorCore && !pedidoAguaQuente && (pisosM.Count > 1 || request.PontoCaixa != null);
+            double pisoBaseM = pisosM.Min();
+            if (pisosM.Count > 1 && !usarMultiPiso)
                 throw new InvalidOperationException(
                     $"Os pontos selecionados estão em {pisosM.Count} pavimentos diferentes (pisos a " +
                     string.Join("; ", pisosM.Select(z => $"{z:F2} m")) +
                     "). Trace um pavimento por vez: filtre a lista pelo nível desejado.");
 
-            double pisoFeet = UnitUtils.ConvertToInternalUnits(pisosM[0], UnitTypeId.Meters);
+            double pisoFeet = UnitUtils.ConvertToInternalUnits(pisoBaseM, UnitTypeId.Meters);
 
             Level? nivelEscolhido = request.LevelId.HasValue
                 ? doc.GetElement(new ElementId(request.LevelId.Value)) as Level
@@ -229,7 +233,7 @@ namespace BahrHidro.Revit
                 throw new InvalidOperationException("Nenhum Nível (Level) encontrado no projeto Revit.");
 
             if (nivelEscolhido != null && nivelEscolhido.Id != baseLevel.Id)
-                logs.Add($"[Nível] Os pontos estão no piso do nível '{baseLevel.Name}' (cota {pisosM[0]:F2} m); " +
+                logs.Add($"[Nível] Os pontos estão no piso do nível '{baseLevel.Name}' (cota {pisoBaseM:F2} m); " +
                          $"o nível '{nivelEscolhido.Name}' escolhido na lista foi substituído para não criar tubos no pavimento errado.");
 
             var context = request.AvoidSteelFrameClashes
@@ -257,11 +261,19 @@ namespace BahrHidro.Revit
             {
                 try
                 {
-                    var viaCore = TentarTracadoPeloCore(doc, request, activePoints, baseLevel, pisosM[0], aguaQuente, supplyInfo,
-                        pipeTypeId, systemTypeId, diameterFeet, context, logs);
+                    var viaCore = TentarTracadoPeloCore(doc, request, activePoints, baseLevel, pisoBaseM, aguaQuente, supplyInfo,
+                        pipeTypeId, systemTypeId, diameterFeet, context, logs, usarMultiPiso);
                     if (viaCore != null) return viaCore;
+                    if (usarMultiPiso)
+                        throw new InvalidOperationException("O gerador multi-piso não produziu trechos. Confira os pontos selecionados e o ponto da caixa d'água.");
                 }
                 catch (InvalidOperationException) { throw; }   // erros de validação para o usuário (ex.: sem joelho/tê no tipo de tubo)
+                catch (System.Exception ex) when (usarMultiPiso)
+                {
+                    // o motor anterior só sabe traçar UM pavimento: não é alternativa para a distribuição vertical
+                    RelatorioOperacao.Registrar(ex, "Traçado multi-piso (Core) falhou");
+                    throw new InvalidOperationException($"O traçado vertical Caixa → Pisos falhou e nada foi criado: {ex.Message}", ex);
+                }
                 catch (System.Exception ex)
                 {
                     RelatorioOperacao.Registrar(ex, "Motor de traçado (Core) falhou; usado o motor anterior");
@@ -715,7 +727,8 @@ namespace BahrHidro.Revit
         private static RevitAutoRoutingResult? TentarTracadoPeloCore(
             Document doc, RevitAutoRoutingRequest request, List<DetectedRoutingPoint> pontos, Level baseLevel, double pisoM,
             bool aguaQuente, (string Name, Connector Connector, XYZ Origin, XYZ OutwardDirXY)? supply,
-            ElementId pipeTypeId, ElementId systemTypeId, double diameterFeet, RoutingSpatialContext contextoUsuario, List<string> logs)
+            ElementId pipeTypeId, ElementId systemTypeId, double diameterFeet, RoutingSpatialContext contextoUsuario, List<string> logs,
+            bool multiPiso = false)
         {
             const double FtParaM = 0.3048;
             var contexto = request.AvoidSteelFrameClashes ? contextoUsuario : BuildArchitecturalAndSteelContext(doc);
@@ -724,7 +737,7 @@ namespace BahrHidro.Revit
                 ? (sp.Name, sp.Origin.X, sp.Origin.Y, sp.Origin.Z, sp.OutwardDirXY.X, sp.OutwardDirXY.Y)
                 : null;
 
-            var cena = ExtratorCenaRevit.Extrair(contexto, pontos, pisoM, request.InitialDiameterMm, origem, request.AvoidSteelFrameClashes, out var idParaPonto);
+            var cena = ExtratorCenaRevit.Extrair(contexto, pontos, pisoM, request.InitialDiameterMm, multiPiso ? null : origem, request.AvoidSteelFrameClashes, out var idParaPonto);
 
             const double SeparacaoAguaQuenteM = 0.15;
             var opcoes = new OpcoesTracadoAF
@@ -736,7 +749,26 @@ namespace BahrHidro.Revit
                 OffsetCotaM = aguaQuente ? (request.RouteFromAbove ? -SeparacaoAguaQuenteM : SeparacaoAguaQuenteM) : 0.0
             };
 
-            var plano = GeradorTracadoAguaFria.Gerar(cena, opcoes);
+            PlanoDeTracado plano;
+            Func<double, ElementId>? nivelPorCota = null;
+            Func<SegmentoTracado, ElementId?>? sistemaDoSegmento = null;
+            if (multiPiso)
+            {
+                var pc = request.PontoCaixa;
+                PontoCaixaAgua? caixa = pc != null && pc.TemCoordenadas
+                    ? new PontoCaixaAgua(pc.XM, pc.YM, pc.ZM, string.Equals(pc.Modo, "Existente", StringComparison.OrdinalIgnoreCase) ? OrigemPontoCaixa.CaixaExistente : OrigemPontoCaixa.PontoClicado, pc.Descricao)
+                    : null;
+                if (!Enum.TryParse<ModoDistribuicaoVertical>(request.ModoDistribuicao, true, out var modoVertical)) modoVertical = ModoDistribuicaoVertical.Automatico;
+                var rm = GeradorTracadoMultiPiso.Gerar(cena, new OpcoesMultiPiso { Caixa = caixa, Modo = modoVertical, Af = opcoes });
+                plano = rm.Plano;
+                logs.Add($"[Vertical] {(rm.Terreo ? "Casa térrea" : $"{rm.Pavimentos.Count} pavimentos")}; distribuição: {(rm.Terreo ? "Caixa → Barrilete → Coluna → Piso 1" : rm.ModoAdotado.ToString())}; barrilete na cota {rm.CotaBarrileteM:F2} m.");
+                var niveis = Floor3DAndRiserContinuityService.ListarNiveis(doc);
+                nivelPorCota = zFt => Floor3DAndRiserContinuityService.ResolveLevelIdForZ(niveis, zFt, baseLevel.Id);
+                sistemaDoSegmento = seg => seg.Sistema.StartsWith("Ventila", StringComparison.OrdinalIgnoreCase)
+                    ? PipeNetworkHelper.GetOrCreateSystemTypeId(doc, MEPSystemClassification.Vent, "Ventilação Sanitária - Smart Hidro")
+                    : null;
+            }
+            else plano = GeradorTracadoAguaFria.Gerar(cena, opcoes);
             foreach (var alerta in plano.Alertas) logs.Add("[Planejamento] " + alerta);
             if (plano.Segmentos.Count == 0)
             {
@@ -763,7 +795,7 @@ namespace BahrHidro.Revit
                     if (seg.AparelhoId != null && idx == 0 && idParaPonto.TryGetValue(seg.AparelhoId, out var pt))
                         return $"BahrHidro|{pt.Name}|{pt.Weight.ToString("F2", CultureInfo.InvariantCulture)}|H={pt.PointHeightMeters.ToString("F2", CultureInfo.InvariantCulture)}m|Disc={request.DisciplineMode}";
                     return seg.AparelhoId != null ? $"BahrHidroAuto|Disc={request.DisciplineMode}" : FormatBahrHidroComment(tubo);
-                });
+                }, nivelPorCota, sistemaDoSegmento);
                 tubos = obra.Tubos.Count; conexoes = obra.Conexoes; tes = obra.Tes;
                 comprimentoM = UnitUtils.ConvertFromInternalUnits(obra.ComprimentoFeet, UnitTypeId.Meters);
 
@@ -795,14 +827,24 @@ namespace BahrHidro.Revit
                     }
                 }
 
+                // caixa d'água existente: liga a saída do barrilete ao conector da família
+                if (multiPiso && request.PontoCaixa?.ElementId is long caixaId && doc.GetElement(new ElementId(caixaId)) is FamilyInstance caixaFi
+                    && obra.PorSegmento.TryGetValue(0, out var listaSaida) && listaSaida.Count > 0)
+                {
+                    Connector? saidaCaixa = null;
+                    var cs = caixaFi.MEPModel?.ConnectorManager?.Connectors;
+                    if (cs != null) foreach (Connector c in cs) if (c.Domain == Domain.DomainPiping && (saidaCaixa == null || c.Origin.Z < saidaCaixa.Origin.Z)) saidaCaixa = c;
+                    LigarPontaAoConectorSeProximo(GetClosestConnector(listaSaida[0], Pt(plano.Segmentos[0].Pontos[0])), saidaCaixa, "caixa d'água existente");
+                }
+
                 // registros: pressão na descida do chuveiro (1,10 m) e gaveta junto à origem
                 if (request.InsertValvesAutomatically)
                 {
-                    double valveZFeet = pisoFeet + UnitUtils.ConvertToInternalUnits(1.10, UnitTypeId.Meters);
                     for (int s = 0; s < plano.Segmentos.Count; s++)
                     {
                         var seg = plano.Segmentos[s];
                         if (seg.AparelhoId == null || !idParaPonto.TryGetValue(seg.AparelhoId, out var ponto)) continue;
+                        double valveZFeet = UnitUtils.ConvertToInternalUnits(ponto.BaseZ + 1.10, UnitTypeId.Meters); // piso do próprio pavimento do ponto
                         bool chuveiro = ponto.FixtureCategory.Contains("Chuveiro", StringComparison.OrdinalIgnoreCase) || ponto.FixtureCategory.Contains("Ducha", StringComparison.OrdinalIgnoreCase);
                         if (!chuveiro) continue;
                         Pipe? vertical = obra.PorSegmento[s].FirstOrDefault(tb => tb.IsValidObject && IsVerticalPipeCoveringZ(tb, valveZFeet));
@@ -828,6 +870,8 @@ namespace BahrHidro.Revit
                         else logs.Add($"[Aviso] {reg.Rotulo}: não foi possível inserir o registro automaticamente; insira-o na coluna indicada.");
                     }
 
+                    if (!multiPiso)
+                    {
                     var raiz = plano.Segmentos[0].Pontos[^1];
                     XYZ raizFt = Pt(raiz);
                     Pipe? primeiro = obra.Tubos
@@ -840,6 +884,7 @@ namespace BahrHidro.Revit
                     {
                         conexoes++;
                         logs.Add($"[NBR 5626] Registo de Gaveta de manutenção ('{nomeGaveta}') inserido na linha de distribuição.");
+                    }
                     }
                 }
 

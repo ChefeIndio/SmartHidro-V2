@@ -14,6 +14,10 @@ namespace BahrHidro.Revit
         public HydraulicNetwork Network { get; } = new HydraulicNetwork("Rede BIM Revit");
         public Dictionary<Guid, List<Pipe>> PipesBySegmentId { get; } = new();
         public Dictionary<Guid, double> OriginalDiametersMmBySegmentId { get; } = new();
+        /// <summary>ElementId do tubo → "Tubo NN" (Marca). Preenchido pela nomeação topológica da extração.</summary>
+        public Dictionary<long, string> NomesPorTubo { get; } = new();
+        public Dictionary<Guid, List<long>> PipeIdsBySegmentId { get; } = new();
+        public Dictionary<Guid, string> SistemaBySegmentId { get; } = new();
         public string DetectionSummary { get; set; } = "";
         public List<string> SubNetworkOptions { get; set; } = new();
         public int SelectedSubNetworkIndex { get; set; }
@@ -203,6 +207,7 @@ namespace BahrHidro.Revit
             result.IsStreetFeedNetwork = isStreetFeed;
             result.SuggestedInletPressureMca = isStreetFeed ? streetPressureMca : 0.0;
 
+            AtribuirNomesTubo(result);
             int totalPipesCount = result.PipesBySegmentId.Values.Sum(list => list.Count);
             int totalFixtures = result.Network.Nodes.Count(n => n.Type == HydraulicNodeType.ConsumptionPoint);
             double totalWeight = result.Network.Nodes.Sum(n => n.RelativeWeight);
@@ -218,6 +223,7 @@ namespace BahrHidro.Revit
         public static RevitNetworkExtractionResult ExtractFromStartElement(Document doc, Element startElement)
         {
             var result = ExtractFromStartElementInternal(doc, startElement, allowedElements: null);
+            AtribuirNomesTubo(result);
             int totalPipesCount = result.PipesBySegmentId.Values.Sum(list => list.Count);
             int totalFixtures = result.Network.Nodes.Count(n => n.Type == HydraulicNodeType.ConsumptionPoint);
             double totalWeight = result.Network.Nodes.Sum(n => n.RelativeWeight);
@@ -227,6 +233,33 @@ namespace BahrHidro.Revit
                 $"{totalFixtures} ponto(s) de consumo (ΣP = {totalWeight:F2}).";
 
             return result;
+        }
+
+        /// <summary>
+        /// Identificação única "Tubo 01, 02, ..." em ordem topológica (reservatório → pontos). Preserva marcas já no padrão.
+        /// Renomeia os trechos da rede com o mesmo rótulo; a gravação na Marca do Revit é feita pela ponte, em transação.
+        /// </summary>
+        private static void AtribuirNomesTubo(RevitNetworkExtractionResult result)
+        {
+            var marcas = result.PipesBySegmentId.ToDictionary(
+                kv => kv.Key,
+                kv => (IReadOnlyList<string?>)kv.Value.Select(p => NomeacaoTubosRevit.LerMarca(p)).ToList());
+            var nomes = NomesTubo.Atribuir(result.Network, marcas);
+            NomesTubo.AplicarRotulos(result.Network, nomes.RotuloDoSegmento);
+
+            result.NomesPorTubo.Clear();
+            foreach (var (segId, pipes) in result.PipesBySegmentId)
+            {
+                var lista = nomes.PorSegmento.TryGetValue(segId, out var l) ? l : Array.Empty<string>();
+                for (int i = 0; i < pipes.Count && i < lista.Count; i++)
+                    result.NomesPorTubo[pipes[i].Id.Value] = lista[i];
+                result.PipeIdsBySegmentId[segId] = pipes.Select(p => p.Id.Value).ToList();
+                var primeiro = pipes.FirstOrDefault();
+                string sist = primeiro == null ? "" :
+                    (primeiro.get_Parameter(BuiltInParameter.RBS_SYSTEM_NAME_PARAM)?.AsString() ??
+                     (primeiro.Document.GetElement(primeiro.get_Parameter(BuiltInParameter.RBS_PIPING_SYSTEM_TYPE_PARAM)?.AsElementId() ?? ElementId.InvalidElementId)?.Name ?? ""));
+                result.SistemaBySegmentId[segId] = sist;
+            }
         }
 
         private static bool IsColdWaterPipe(Pipe pipe)

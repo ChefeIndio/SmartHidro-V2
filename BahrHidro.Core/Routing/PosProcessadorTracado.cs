@@ -92,6 +92,12 @@ namespace BahrHidro.Core.Routing
             return p;
         }
 
+        /// <summary>
+        /// Garante 0,15 m entre conexões (evita "Line is too short" quando o diâmetro aumenta). Pontas nunca se movem.
+        /// </summary>
+        public static List<Ponto3> GarantirComprimentoMinimo(IReadOnlyList<Ponto3> pontos, double minM = ComprimentoMinimoTrecho.MinimoM)
+            => ComprimentoMinimoTrecho.Garantir(pontos, minM);
+
         /// <summary>Remove duplicados, pontos colineares e retornos sobre o mesmo eixo.</summary>
         public static List<Ponto2> Limpar(IReadOnlyList<Ponto2> poli)
         {

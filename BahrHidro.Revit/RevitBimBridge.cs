@@ -123,14 +123,8 @@ namespace BahrHidro.Revit
                 _uidoc = uiApp.ActiveUIDocument ?? throw new InvalidOperationException("Nenhum projeto aberto no Revit.");
                 _doc = _uidoc.Document;
                 _ultimaExtracao = RevitNetworkExtractor.ExtractAutomaticFromDocument(_doc, subNetworkIndex, streetPressureMca);
-                return new RevitNetworkImportData(
-                    _ultimaExtracao.Network,
-                    _ultimaExtracao.OriginalDiametersMmBySegmentId,
-                    _ultimaExtracao.DetectionSummary,
-                    _ultimaExtracao.SubNetworkOptions,
-                    _ultimaExtracao.SelectedSubNetworkIndex,
-                    _ultimaExtracao.IsStreetFeedNetwork,
-                    _ultimaExtracao.SuggestedInletPressureMca);
+                GravarNomesDosTubos(_doc, _ultimaExtracao);
+                return CriarDadosDeImportacao(_ultimaExtracao);
             });
         }
 
@@ -151,10 +145,8 @@ namespace BahrHidro.Revit
                 Element startElement = _doc.GetElement(pickedRef);
                 _ultimaExtracao = RevitNetworkExtractor.ExtractFromStartElement(_doc, startElement);
 
-                onNetworkImported(new RevitNetworkImportData(
-                    _ultimaExtracao.Network,
-                    _ultimaExtracao.OriginalDiametersMmBySegmentId,
-                    _ultimaExtracao.DetectionSummary));
+                GravarNomesDosTubos(_doc, _ultimaExtracao);
+                onNetworkImported(CriarDadosDeImportacao(_ultimaExtracao));
             }
             catch (Autodesk.Revit.Exceptions.OperationCanceledException)
             {
@@ -168,44 +160,152 @@ namespace BahrHidro.Revit
             });
         }
 
+        private static RevitNetworkImportData CriarDadosDeImportacao(RevitNetworkExtractionResult e) => new(
+            e.Network,
+            e.OriginalDiametersMmBySegmentId,
+            e.DetectionSummary,
+            e.SubNetworkOptions,
+            e.SelectedSubNetworkIndex,
+            e.IsStreetFeedNetwork,
+            e.SuggestedInletPressureMca,
+            e.PipeIdsBySegmentId,
+            e.SistemaBySegmentId);
+
+        /// <summary>Grava "Tubo NN" na Marca (ALL_MODEL_MARK) logo após a leitura, para a tabela da UI e o modelo mostrarem o mesmo nome.</summary>
+        private static void GravarNomesDosTubos(Document doc, RevitNetworkExtractionResult extracao)
+        {
+            if (extracao.NomesPorTubo.Count == 0) return;
+            using var tx = SmartHidroTransacoes.Criar(doc, "Smart Hidro - Identificar tubos (Tubo NN)");
+            tx.Start();
+            try
+            {
+                NomeacaoTubosRevit.GravarNomes(doc, extracao.NomesPorTubo);
+                tx.Commit();
+            }
+            catch (System.Exception ex)
+            {
+                if (tx.GetStatus() == TransactionStatus.Started) tx.RollBack();
+                RelatorioOperacao.Registrar(ex, "Marcas 'Tubo NN' não gravadas");
+            }
+        }
+
         public Task<int> ApplyDiametersToRevit(NetworkCalculationResult result)
         {
             return _runner.RunAsync(uiApp =>
             {
                 _uidoc = uiApp.ActiveUIDocument ?? throw new InvalidOperationException("Nenhum projeto aberto no Revit.");
                 _doc = _uidoc.Document;
-            if (_ultimaExtracao == null)
-                throw new InvalidOperationException("Importe uma rede do modelo 3D do Revit antes de aplicar os diâmetros.");
+                if (_ultimaExtracao == null)
+                    throw new InvalidOperationException("Importe uma rede do modelo 3D do Revit antes de aplicar os diâmetros.");
 
-            int tubosAtualizados = 0;
-            using (Transaction tx = SmartHidroTransacoes.Criar(_doc, "Smart Hidro - Aplicar Diâmetros 3D"))
+                // Rede inteira, uma transação, 4 etapas (topologia → diâmetros/marcas → peças → tags).
+                var r = Services.AtualizacaoRedeRevitService.Aplicar(_doc, _ultimaExtracao, result);
+                UltimoResumoAplicacao = r.Resumo;
+                return r.TubosAtualizados;
+            });
+        }
+
+        public string UltimoResumoAplicacao { get; private set; } = "";
+
+        private sealed class IdsSelectionFilter : ISelectionFilter
+        {
+            private readonly HashSet<long> _ids;
+            public IdsSelectionFilter(IEnumerable<long> ids) => _ids = new HashSet<long>(ids);
+            public bool AllowElement(Element elem) => _ids.Contains(elem.Id.Value);
+            public bool AllowReference(Reference reference, XYZ position) => true;
+        }
+
+        public Task<PontoCaixaUi?> DefinirPontoCaixaAgua(Window ownerWindow, string modo)
+        {
+            return _runner.RunAsync<PontoCaixaUi?>(uiApp =>
             {
-                tx.Start();
+                var uidoc = uiApp.ActiveUIDocument ?? throw new InvalidOperationException("Nenhum projeto aberto no Revit.");
+                _uidoc = uidoc; _doc = uidoc.Document;
+                var doc = uidoc.Document;
+                const double FtParaM = 0.3048;
 
-                foreach (var segResult in result.Segments)
+                string NivelDe(double zFt)
                 {
-                    if (segResult.SelectedDiameterMm <= 0) continue;
-                    if (!_ultimaExtracao.PipesBySegmentId.TryGetValue(segResult.SegmentId, out var tubosDoTrecho))
-                        continue;
-
-                    double diametroEmPes = UnitUtils.ConvertToInternalUnits(segResult.SelectedDiameterMm, UnitTypeId.Millimeters);
-
-                    foreach (Pipe tubo in tubosDoTrecho)
-                    {
-                        Parameter? paramDiam = tubo.get_Parameter(BuiltInParameter.RBS_PIPE_DIAMETER_PARAM);
-                        if (paramDiam != null && !paramDiam.IsReadOnly)
-                        {
-                            paramDiam.Set(diametroEmPes);
-                            tubosAtualizados++;
-                        }
-                    }
+                    var niveis = Floor3DAndRiserContinuityService.ListarNiveis(doc);
+                    var abaixo = niveis.Where(l => l.Elevation <= zFt + 0.05).OrderByDescending(l => l.Elevation).FirstOrDefault();
+                    return (abaixo ?? niveis.FirstOrDefault())?.Name ?? "—";
                 }
 
-                tx.Commit();
-            }
+                if (string.Equals(modo, "Automatico", StringComparison.OrdinalIgnoreCase))
+                    return new PontoCaixaUi("Automatico", double.NaN, double.NaN, double.NaN,
+                        "Automático: centro de carga dos shafts, na cota da cobertura/barrilete (calculado ao gerar o traçado).", "cobertura/barrilete");
 
-            return tubosAtualizados;
-        
+                if (string.Equals(modo, "Clicar", StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        ownerWindow.Hide();
+                        XYZ p = uidoc.Selection.PickPoint(
+                            ObjectSnapTypes.Endpoints | ObjectSnapTypes.Midpoints | ObjectSnapTypes.Centers | ObjectSnapTypes.Intersections,
+                            "Clique o ponto de saída da caixa d'água / início do barrilete (planta de cobertura ou vista 3D):");
+                        return new PontoCaixaUi("Clicado", p.X * FtParaM, p.Y * FtParaM, p.Z * FtParaM,
+                            "Ponto clicado no Revit (a cota clicada é a cota do barrilete).", NivelDe(p.Z));
+                    }
+                    catch (Autodesk.Revit.Exceptions.OperationCanceledException) { return null; }
+                    finally { ownerWindow.ShowDialog(); }
+                }
+
+                if (string.Equals(modo, "Existente", StringComparison.OrdinalIgnoreCase))
+                {
+                    var scan = RevitNetworkExtractor.ScanReservoirsInDocument(doc);
+                    var altas = scan.Reservoirs.Where(r => !r.IsLowerCistern).OrderByDescending(r => r.ElevationMeters).ToList();
+                    if (altas.Count == 0)
+                        throw new InvalidOperationException("Nenhuma caixa d'água (reservatório superior) foi encontrada no modelo. Use 'Clicar Ponto no Revit' ou 'Automático'.");
+
+                    long escolhido = altas[0].ElementId;
+                    if (altas.Count > 1)
+                    {
+                        try
+                        {
+                            ownerWindow.Hide();
+                            var r = uidoc.Selection.PickObject(ObjectType.Element, new IdsSelectionFilter(altas.Select(a => a.ElementId)),
+                                $"Há {altas.Count} reservatórios superiores: clique na caixa d'água que alimenta a rede:");
+                            escolhido = r.ElementId.Value;
+                        }
+                        catch (Autodesk.Revit.Exceptions.OperationCanceledException) { return null; }
+                        finally { ownerWindow.ShowDialog(); }
+                    }
+
+                    var fi = doc.GetElement(new ElementId(escolhido)) as FamilyInstance
+                        ?? throw new InvalidOperationException("O elemento escolhido não é uma família de reservatório.");
+                    XYZ? saida = null;
+                    var conns = fi.MEPModel?.ConnectorManager?.Connectors;
+                    if (conns != null)
+                        foreach (Connector c in conns)
+                            if (c.Domain == Domain.DomainPiping && (saida == null || c.Origin.Z < saida.Z)) saida = c.Origin;
+                    string aviso = "";
+                    if (saida == null)
+                    {
+                        var bb = fi.get_BoundingBox(null) ?? throw new InvalidOperationException("A caixa d'água não tem geometria.");
+                        saida = new XYZ((bb.Min.X + bb.Max.X) / 2, (bb.Min.Y + bb.Max.Y) / 2, bb.Min.Z + 0.65);
+                        aviso = " (sem conector de tubulação: saída estimada na base da caixa)";
+                    }
+                    string nome = $"{fi.Symbol?.FamilyName ?? "Caixa d'água"} ({fi.Name})";
+                    return new PontoCaixaUi("Existente", saida.X * FtParaM, saida.Y * FtParaM, saida.Z * FtParaM,
+                        $"Caixa existente: {nome}{aviso}.", NivelDe(saida.Z), escolhido);
+                }
+
+                throw new ArgumentException($"Modo de definição da caixa d'água desconhecido: '{modo}'.");
+            });
+        }
+
+        public Task<int> SelecionarTubosNoRevit(IReadOnlyList<long> elementIds)
+        {
+            return _runner.RunAsync(uiApp =>
+            {
+                var uidoc = uiApp.ActiveUIDocument ?? throw new InvalidOperationException("Nenhum projeto aberto no Revit.");
+                var ids = elementIds.Select(i => new ElementId(i)).Where(id => uidoc.Document.GetElement(id) != null).ToList();
+                uidoc.Selection.SetElementIds(ids);
+                if (ids.Count > 0)
+                {
+                    try { uidoc.ShowElements(ids); } catch (System.Exception ex) { RelatorioOperacao.Registrar(ex); }
+                }
+                return ids.Count;
             });
         }
 

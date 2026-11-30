@@ -490,8 +490,16 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
             ResumoTrechosText.Text = $"{_network.Segments.Count} trecho(s)";
         }
 
-        private async void CalcularRede_Click(object sender, RoutedEventArgs e)
+        private bool _ultimoCalculoOk;
+        private Dictionary<Guid, List<long>> _pipeIdsPorTrecho = new();
+        private Dictionary<Guid, string> _sistemaPorTrecho = new();
+
+        private async void CalcularRede_Click(object sender, RoutedEventArgs e) => await CalcularRedeAsync();
+
+        /// <summary>Dimensiona a rede inteira de uma só vez (Core: DimensionamentoGlobal) e atualiza a grade.</summary>
+        private async Task CalcularRedeAsync()
         {
+            _ultimoCalculoOk = false;
             try
             {
                 if (_network.Segments.Count == 0)
@@ -528,12 +536,16 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
 
                 // Auditoria C12: dimensionamento iterativo com verificação de pressão dinâmica mínima nos
                 // pontos e pressão estática máxima (NBR 5626:2020). Antes: só velocidade ≤ 3 m/s.
-                var projeto = HydraulicNetworkDesigner.Dimensionar(
+                // Os diâmetros editados na grade já estão nos trechos da rede (InternalDiameterMm) e são preservados e propagados.
+                var projeto = DimensionamentoGlobal.Executar(
                     _network,
                     opcoesDiametro,
+                    null,
                     new CriteriosRedeAgua { PressaoDinamicaMinimaPontoMca = pressaoMinimaPonto },
-                    viscosidade);
+                    viscosidade).Projeto;
                 var res = projeto.Calculo;
+                var pesosAcumulados = DimensionamentoGlobal.PesosAcumulados(_network);
+                var pressaoPorNo = res.Nodes.ToDictionary(n => n.NodeId, n => n.AvailablePressureMca);
                 var aumentosPorPressao = projeto.AumentosPorPressao
                     .GroupBy(a => a.SegmentId)
                     .ToDictionary(g => g.Key, g => g.Last());
@@ -632,6 +644,12 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
                     {
                         SegmentId = s.SegmentId,
                         Name = s.SegmentName,
+                        ElementIdsDisplay = _pipeIdsPorTrecho.TryGetValue(s.SegmentId, out var idsTrecho) && idsTrecho.Count > 0 ? string.Join(", ", idsTrecho) : "--",
+                        SystemDisplay = _sistemaPorTrecho.TryGetValue(s.SegmentId, out var sistTrecho) && !string.IsNullOrWhiteSpace(sistTrecho) ? sistTrecho : "--",
+                        LengthDisplay = (segObj?.LengthMeters ?? 0).ToString("F2", PtBr),
+                        WeightDisplay = pesosAcumulados.TryGetValue(s.SegmentId, out var pesoTrecho) ? pesoTrecho.ToString("F2", PtBr) : "--",
+                        PressureDisplay = segObj != null && pressaoPorNo.TryGetValue(segObj.EndNodeId, out var pJus) ? pJus.ToString("F2", PtBr) : "--",
+                        DiametroEditavel = novoMm > 0 ? novoMm.ToString("F1", PtBr) : "",
                         ConnectionDisplay = s.Connection,
                         FlowDisplay = s.FlowLitersPerSecond.ToString("F3", PtBr),
                         OriginalDiameterDisplay = origMm > 0 ? $"{origMm.ToString("F1", PtBr)} mm" : "--",
@@ -682,6 +700,7 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
 
                 AtualizarPainelBomba();
                 AtualizarParecerPressoes(projeto, materialRede, pressaoMinimaPonto);
+                _ultimoCalculoOk = true;
             }
             catch (Exception ex)
             {
@@ -1066,6 +1085,8 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
         private void CarregarRedeImportadaNaTela(RevitNetworkImportData importData)
         {
                     _network = importData.Network;
+                    _pipeIdsPorTrecho = importData.PipeIdsBySegment ?? new Dictionary<Guid, List<long>>();
+                    _sistemaPorTrecho = importData.SystemBySegment ?? new Dictionary<Guid, string>();
                     _diametrosOriginaisRevit = importData.OriginalDiametersMm ?? new Dictionary<Guid, double>();
                     _trechosManuais.Clear();
                     _trechoSelecionadoParaEdicaoId = null;
@@ -1123,14 +1144,21 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
                 return;
             }
 
+            await AplicarNoRevitAsync();
+        }
+
+        private async Task AplicarNoRevitAsync()
+        {
+            if (_revitBridge == null || _ultimoResultadoDaRede == null) return;
             try
             {
                 int atualizados = await _revitBridge.ApplyDiametersToRevit(_ultimoResultadoDaRede);
-                MessageBox.Show($"{atualizados} tubo(s) atualizado(s) com sucesso no modelo 3D do Revit!", "Smart Hidro BIM", MessageBoxButton.OK, MessageBoxImage.Information);
+                string detalhe = string.IsNullOrWhiteSpace(_revitBridge.UltimoResumoAplicacao) ? "" : "\n\n" + _revitBridge.UltimoResumoAplicacao;
+                MessageBox.Show($"Rede aplicada no Revit: {atualizados} tubo(s) com novo diâmetro.{detalhe}", "Smart Hidro BIM", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Erro ao aplicar diâmetros no Revit:\n{ex.Message}", "Smart Hidro BIM", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show($"Erro ao aplicar diâmetros no Revit (nada foi alterado no modelo):\n{ex.Message}", "Smart Hidro BIM", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -1432,6 +1460,13 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
         {
             public Guid SegmentId { get; init; }
             public string Name { get; init; } = "";
+            public string ElementIdsDisplay { get; init; } = "";
+            public string SystemDisplay { get; init; } = "";
+            public string LengthDisplay { get; init; } = "";
+            public string WeightDisplay { get; init; } = "";
+            public string PressureDisplay { get; init; } = "";
+            /// <summary>Ø (mm) editável na própria grade; vazio = voltar ao dimensionamento automático.</summary>
+            public string DiametroEditavel { get; set; } = "";
             public string ConnectionDisplay { get; init; } = "";
             public string FlowDisplay { get; init; } = "";
             public string OriginalDiameterDisplay { get; init; } = "";
@@ -1490,7 +1525,72 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
             {
                 _trechoSelecionadoParaEdicaoId = item.SegmentId;
                 ExibirDetalheTrechoSelecionado(item);
+                if (_revitBridge != null && _pipeIdsPorTrecho.TryGetValue(item.SegmentId, out var idsRevit) && idsRevit.Count > 0)
+                    _ = SelecionarNoRevitAsync(idsRevit);
             }
+        }
+
+        private async Task SelecionarNoRevitAsync(IReadOnlyList<long> ids)
+        {
+            try { await _revitBridge!.SelecionarTubosNoRevit(ids); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Seleção no Revit falhou: {ex.Message}"); }
+        }
+
+        private void ResultadosTrechosDataGrid_CellEditEnding(object sender, DataGridCellEditEndingEventArgs e)
+        {
+            if (e.EditAction != DataGridEditAction.Commit) return;
+            if (e.Row.Item is not ResultadoTrechoGridItem item || e.EditingElement is not TextBox caixa) return;
+            string texto = caixa.Text;
+            // aplica depois que a célula confirma, para o recálculo poder reconstruir a grade
+            Dispatcher.BeginInvoke(new Action(() => AplicarDiametroEditadoNaGrade(item, texto)), System.Windows.Threading.DispatcherPriority.Background);
+        }
+
+        /// <summary>Ø editado na grade → vira diâmetro manual do trecho e a REDE INTEIRA é recalculada (V, ΔH, pressões).</summary>
+        private void AplicarDiametroEditadoNaGrade(ResultadoTrechoGridItem item, string texto)
+        {
+            var seg = _network.FindSegment(item.SegmentId);
+            if (seg == null) return;
+
+            double? novo;
+            if (string.IsNullOrWhiteSpace(texto)) novo = null; // vazio = volta ao automático (NBR 5626)
+            else if (TryParsePtBrDouble(texto, out double v) && v > 0)
+            {
+                // encaixa na bitola comercial mais próxima do material escolhido
+                var opcoes = (TrechoManualDiametroComboBox.ItemsSource as IEnumerable<ManualDiameterOption>)?
+                    .Where(o => o.DiameterMm.HasValue).ToList();
+                novo = opcoes != null && opcoes.Count > 0
+                    ? opcoes.OrderBy(o => Math.Abs(o.DiameterMm!.Value - v)).First().DiameterMm
+                    : v;
+                if (novo.HasValue && Math.Abs(novo.Value - v) > 0.05)
+                    StatusCalculoAguaFriaText.Text = $"Ø {v:F1} mm ajustado para a bitola comercial {novo.Value:F1} mm.";
+            }
+            else
+            {
+                MessageBox.Show("Informe o diâmetro em mm (número maior que zero) ou deixe vazio para voltar ao automático.", "Smart Hidro", MessageBoxButton.OK, MessageBoxImage.Warning);
+                _ = CalcularRedeAsync();
+                return;
+            }
+
+            if (novo.HasValue && Math.Abs(novo.Value - item.SelectedDiameterMm) < 0.05 && item.IsManual) return;
+            if (novo.HasValue && Math.Abs(novo.Value - item.SelectedDiameterMm) < 0.05 && !item.IsManual) { _ = CalcularRedeAsync(); return; }
+
+            _network.UpdateSegment(new HydraulicPipeSegment
+            {
+                Id = seg.Id, Name = seg.Name, StartNodeId = seg.StartNodeId, EndNodeId = seg.EndNodeId, LengthMeters = seg.LengthMeters,
+                InternalDiameterMm = novo, AbsoluteRoughnessMm = seg.AbsoluteRoughnessMm,
+                TotalLossCoefficientK = seg.TotalLossCoefficientK, FlowLitersPerSecond = seg.FlowLitersPerSecond
+            });
+            if (novo.HasValue) _trechosManuais.Add(seg.Id); else _trechosManuais.Remove(seg.Id);
+            _ = CalcularRedeAsync();
+        }
+
+        /// <summary>Calcula a rede inteira e aplica tudo no Revit de uma vez (diâmetros, marcas, peças e tags).</summary>
+        private async void DimensionarEAplicarTudo_Click(object sender, RoutedEventArgs e)
+        {
+            if (_revitBridge == null) return;
+            await CalcularRedeAsync();
+            if (!_ultimoCalculoOk || _ultimoResultadoDaRede == null) return;
+            await AplicarNoRevitAsync();
         }
 
         private void ExibirDetalheTrechoSelecionado(ResultadoTrechoGridItem item)
@@ -1813,7 +1913,9 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
                     initDia,
                     avoidSteel,
                     insertValves,
-                    _pontosTracadoDetectados.ToList());
+                    _pontosTracadoDetectados.ToList(),
+                    ModoDistribuicao: (TracadoDistribuicaoVerticalComboBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "Automatico",
+                    PontoCaixa: _pontoCaixaAgua);
 
                 var res = await _revitBridge.ExecuteAutomaticPipeRouting(req);
 
@@ -1829,6 +1931,42 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
             }
         }
     
+        private PontoCaixaUi? _pontoCaixaAgua;
+
+        private void BtnDefinirCaixaAgua_Click(object sender, RoutedEventArgs e)
+        {
+            if (BtnDefinirCaixaAgua.ContextMenu == null) return;
+            BtnDefinirCaixaAgua.ContextMenu.PlacementTarget = BtnDefinirCaixaAgua;
+            BtnDefinirCaixaAgua.ContextMenu.IsOpen = true;
+        }
+
+        private async void CaixaAguaMenu_Click(object sender, RoutedEventArgs e)
+        {
+            if (_revitBridge == null || sender is not MenuItem mi) return;
+            var modo = mi.Tag as string ?? "Automatico";
+            if (modo == "Limpar")
+            {
+                _pontoCaixaAgua = null;
+                TracadoCaixaAguaStatusText.Text = "Caixa d'água não definida (traçado de um pavimento)";
+                return;
+            }
+            try
+            {
+                var ponto = await _revitBridge.DefinirPontoCaixaAgua(this, modo);
+                if (ponto == null) return; // cancelado
+                _pontoCaixaAgua = ponto;
+                var coord = ponto.TemCoordenadas
+                    ? string.Format(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), "X={0:0.00} m, Y={1:0.00} m, Z={2:0.00} m", ponto.XM, ponto.YM, ponto.ZM)
+                    : "posição calculada pelo centro de carga";
+                var nivel = string.IsNullOrWhiteSpace(ponto.NivelNome) ? "nível a definir" : ponto.NivelNome;
+                TracadoCaixaAguaStatusText.Text = $"{ponto.Descricao} — {nivel} — {coord}";
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Não foi possível definir a caixa d'água:\n{ex.Message}", "Smart Hidro BIM", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
         private async void GerarIsometricos3D_Click(object sender, RoutedEventArgs e)
         {
             if (_revitBridge == null) return;

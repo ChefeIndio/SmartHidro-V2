@@ -26,3 +26,33 @@
 5. Esgoto: caixa sifonada inserida (família com "sifonada" no nome) e ligada; coletor com caimento contínuo; avisos de caimento no log.
 6. Forçar falha do motor novo e confirmar o fallback ao motor anterior.
 7. Conferir o relatório da operação (avisos de conexão pendente).
+
+## Dimensionamento global e aplicação atômica (v4)
+
+- **Nomes**: `NomesTubo` (Core) numera `Tubo 01, 02…` em ordem topológica (reservatório → pontos), preserva marcas já no padrão e renumera vazias/genéricas/duplicadas. O extrator grava o resultado em `ALL_MODEL_MARK` e renomeia os trechos da rede; a aba de Dimensionamento exibe o mesmo rótulo (trecho com vários tubos aparece como `Tubo 03 a 05`).
+- **Cálculo**: `DimensionamentoGlobal.Executar` processa a árvore inteira (pesos de jusante → montante, velocidade e pressão mínima em todos os pontos). Ø editado na grade vira diâmetro manual do trecho e a rede toda é recalculada.
+- **Comprimento mínimo**: `ComprimentoMinimoTrecho` (0,15 m entre conexões) é aplicado pelo `ConstrutorRedeRevit` via `PosProcessadorTracado.GarantirComprimentoMinimo`.
+- **Aplicação no Revit** (`AtualizacaoRedeRevitService`, uma `Transaction`): 1) mapeia nós e remove peças dos nós em que o Ø muda; 2) aplica Ø (ajustado ao tamanho da tabela do tipo de tubo) e marcas e regenera; 3) recria joelhos/tês/reduções com o `PipeFittingAutoConnector` (cada nó em `SubTransaction`); 4) completa tags nas vistas isométricas.
+
+### Checklist de validação no Revit (v4)
+1. Detectar rede → conferir `Tubo NN` na Marca dos tubos e na coluna "Tubo / Trecho".
+2. Clicar numa linha → o(s) tubo(s) são selecionados e enquadrados.
+3. Editar "Ø Editável" de um tubo → rede recalculada; "Dimensionar e Aplicar Tudo" → sem "Line is too short" nas peças Amanco.
+4. Ver o relatório de operação para nós que ficaram ligados direto (sem peça).
+
+## Multi-pavimento e Caixa d'Água (v5)
+
+- `GeradorTracadoMultiPiso` (Core, puro): Caixa d'Água → saída (registro de gaveta geral + suspiro) → barrilete → colunas → pavimentos.
+- `PontoCaixaAgua`: origem `PontoClicado` (PickPoint), `CaixaExistente` (família de reservatório no nível superior) ou `Automatico` (centro de carga sobre paredes hidráulicas, cota = último piso + 2,60 m).
+- `ModoDistribuicaoVertical`: `Automatico` (alinhamento XY ≤ 0,15 m → coluna única, senão ramifica no barrilete), `RamificacaoNoBarrilete`, `ColunaCompartilhadaDerivacao` (Tê + gaveta em cada piso intermediário).
+- Válvula de descarga: sempre coluna exclusiva do barrilete, com registro próprio (NBR 5626).
+- Todos os trechos ≥ 0,15 m e nomeados `Tubo NN` (ALL_MODEL_MARK) para o dimensionamento global.
+- Sem caixa definida e um único pavimento: motor legado de um pavimento (comportamento anterior).
+
+### Checklist de validação no Revit
+1. Térreo: Caixa (automática) → Piso 1 sem erros.
+2. Sobrado alinhado: coluna única, Tê + gaveta no Piso 2, desce ao Piso 1.
+3. Sobrado deslocado: duas colunas logo após a caixa.
+4. Sobrado com VD: coluna exclusiva mesmo com banheiros alinhados.
+5. Caixa existente, ponto clicado e automático; suspiro no sistema de ventilação.
+6. Rodar Dimensionar e Aplicar Tudo após o traçado (nomes Tubo NN preservados).
