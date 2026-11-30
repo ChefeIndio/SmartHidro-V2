@@ -72,3 +72,22 @@ public class TracadoMultiPisoJuncoesTests
             Assert.True(DirecoesNaPonta(r.Plano, p).Count <= 3, $"mais de 3 pontas em ({p.X:F2};{p.Y:F2};{p.Z:F2})");
     }
 }
+
+public class TracadoMultiPisoVasoPertoDaColunaTests
+{
+    [Theory]
+    [InlineData(3.0, 0.00)] [InlineData(3.0, 0.05)] [InlineData(3.1, 0.10)] [InlineData(3.0, 0.20)] [InlineData(3.2, 0.25)]
+    [InlineData(2.9, 0.35)] [InlineData(3.0, 0.50)] [InlineData(3.3, 0.00)] [InlineData(3.05, 0.12)] [InlineData(2.8, 0.18)]
+    public void Vaso_Com_Valvula_Perto_Da_Coluna_Nunca_Gera_Perna_Menor_Que_015(double x, double y)
+    {
+        var fx = new[] { new AparelhoCena("l", "Lavatório", "Lavatório", 2.0, 0.0, 0.0, 0.6, 0, 1, 0.5),
+                         new AparelhoCena("v", "Bacia com válvula de descarga", "Bacia sanitária", x, y, 0.0, 0.3, 0, 1, 0.5) };
+        var cena = new CenaHidraulica(fx.ToList(), new List<ParedeCena> { new("w", 0, 0, 6, 0, 0.15, 0.0, 2.8) }, new List<ObstaculoCena>(), 0.0);
+        var r = GeradorTracadoMultiPiso.Gerar(cena, new OpcoesMultiPiso { Caixa = new PontoCaixaAgua(1.0, 2.0, 5.6, OrigemPontoCaixa.PontoClicado) });
+        foreach (var s in r.Plano.Segmentos.Where(s => s.AparelhoId == "v" || s.Rotulo.Contains("Descarga")))
+            for (int i = 1; i < s.Pontos.Count; i++)
+                Assert.True(ComprimentoMinimoTrecho.Comprimento(s.Pontos[i - 1], s.Pontos[i]) >= ComprimentoMinimoTrecho.MinimoM - 1e-9,
+                    $"VD em ({x};{y}): '{s.Rotulo}' perna {i} = {ComprimentoMinimoTrecho.Comprimento(s.Pontos[i - 1], s.Pontos[i]):F3} m");
+    }
+}
+

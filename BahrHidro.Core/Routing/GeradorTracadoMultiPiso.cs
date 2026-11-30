@@ -142,7 +142,8 @@ namespace BahrHidro.Core.Routing
                 {
                     kVd++;
                     double lado = op.AfastamentoColunasM * kVd * (kVd % 2 == 1 ? 1 : -1);
-                    paradas.Add(new Parada { X = p.SX + lado, Y = p.SY, Vd = vd, PisoDoVd = p });
+                    double sx = p.SX + lado, sy = p.SY;
+                    paradas.Add(new Parada { X = sx, Y = sy, Vd = vd, PisoDoVd = p });
                 }
             // duas colunas nunca no mesmo eixo (ex.: ramificação forçada em pavimentos alinhados)
             for (int i = 1; i < paradas.Count; i++)
@@ -150,6 +151,26 @@ namespace BahrHidro.Core.Routing
                 int guarda = 0;
                 while (guarda++ < 40 && paradas.Take(i).Any(o => Dist(o.X, o.Y, paradas[i].X, paradas[i].Y) < Math.Max(op.AfastamentoColunasM, 0.30) - 1e-9))
                     paradas[i].X += Math.Max(op.AfastamentoColunasM, 0.30);
+            }
+            // coluna de descarga quase alinhada ao vaso: a perna lateral de ligação ficaria < 0,15 m e o Revit não monta o joelho.
+            // Alinha de vez (sem perna) quando não colide com outra coluna; senão afasta até 0,15 m.
+            foreach (var pr in paradas.Where(x => x.Vd != null))
+            {
+                var vd = pr.Vd!;
+                // vaso a menos de 0,60 m da coluna: descida vertical direta sobre o ponto do vaso (sem cantos nem pernas curtas)
+                if (Dist(pr.X, pr.Y, vd.X, vd.Y) < 0.60 && !paradas.Any(o => !ReferenceEquals(o, pr) && Dist(o.X, o.Y, vd.X, vd.Y) < 0.30 - 1e-9))
+                { pr.X = vd.X; pr.Y = vd.Y; continue; }
+                var (eix, eiy) = EixoDominante(vd.X - pr.X, vd.Y - pr.Y);
+                bool axisY = eix == 0;
+                double lateral = axisY ? Math.Abs(vd.X - pr.X) : Math.Abs(vd.Y - pr.Y);
+                if (lateral >= ComprimentoMinimoTrecho.MinimoM) continue;
+                double nx = axisY ? vd.X : pr.X, ny = axisY ? pr.Y : vd.Y;
+                if (!paradas.Any(o => !ReferenceEquals(o, pr) && Dist(o.X, o.Y, nx, ny) < 0.30 - 1e-9)) { pr.X = nx; pr.Y = ny; }
+                else
+                {
+                    double sinal = axisY ? Math.Sign(pr.X - vd.X == 0 ? 1 : pr.X - vd.X) : Math.Sign(pr.Y - vd.Y == 0 ? 1 : pr.Y - vd.Y);
+                    if (axisY) pr.X = vd.X + sinal * ComprimentoMinimoTrecho.MinimoM; else pr.Y = vd.Y + sinal * ComprimentoMinimoTrecho.MinimoM;
+                }
             }
             if (terreo) adotado = ModoDistribuicaoVertical.Automatico;
             alertas.Add(terreo
@@ -259,6 +280,17 @@ namespace BahrHidro.Core.Routing
         {
             var p = q.PisoDoVd!; var vd = q.Vd!;
             double dn = Math.Max(op.DiametroColunaMm, Math.Max(op.Af.DiametroValvulaDescargaMm, RegraDescarga.DnMinimoValvulaMm));
+            if (Math.Abs(q.X - vd.X) < 1e-6 && Math.Abs(q.Y - vd.Y) < 1e-6)
+            {
+                // descida direta do barrilete até o ponto da válvula de descarga: um único tubo vertical, coluna exclusiva
+                segs.Add(new SegmentoTracado($"Descarga exclusiva - coluna {vd.Nome} ({p.Nome})", op.Af.Sistema, dn, 0,
+                    new[] { new Ponto3(vd.X, vd.Y, zb), new Ponto3(vd.X, vd.Y, vd.CotaPontoM) }, vd.Id));
+                regs.Add(new RegistroPlano($"Registro de gaveta exclusivo - {vd.Nome}", "gaveta",
+                    new Ponto3(vd.X, vd.Y, Math.Max(zb - op.RegistroAbaixoDoBarrileteM, vd.CotaPontoM + 0.30)), vd.Id));
+                alertas.Add($"NBR 5626: '{vd.Nome}' ({p.Nome}) tem coluna exclusiva DN {dn.ToString("F0", PtBr)} mm direto do barrilete, com registro de gaveta próprio, sem dividir coluna com outro ponto.");
+                alertas.Add($"'{vd.Nome}' está a menos de 0,60 m do eixo da coluna: descida vertical direta até a válvula de descarga. Confira a ligação ao conector do vaso.");
+                return;
+            }
             double zRamal = p.Ramal + op.Af.DegrauCotaColunaM; // mesmo plano que o gerador usa para a descarga exclusiva
             var fundo = new Ponto3(q.X, q.Y, zRamal);
             segs.Add(new SegmentoTracado($"Descarga exclusiva - coluna {vd.Nome} ({p.Nome})", op.Af.Sistema, dn, 0, new[] { new Ponto3(q.X, q.Y, zb), fundo }, vd.Id));

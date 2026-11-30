@@ -2515,14 +2515,15 @@ namespace BahrHidro.Revit
                     .OfType<FamilySymbol>()
                     .ToList();
 
-                bool Tem(FamilySymbol fs, string termo) => RemoverAcentos($"{fs.FamilyName} {fs.Name}").ToLowerInvariant().Contains(termo);
-                FamilySymbol? chosen = preferPressureValve
-                    ? symbols.FirstOrDefault(fs => Tem(fs, "pressao")) ?? symbols.FirstOrDefault(fs => Tem(fs, "registro") && !Tem(fs, "gaveta"))
-                    : symbols.FirstOrDefault(fs => Tem(fs, "gaveta")) ?? symbols.FirstOrDefault(fs => Tem(fs, "esfera")) ?? symbols.FirstOrDefault(fs => Tem(fs, "registro"));
+                FamilySymbol? chosen = symbols
+                    .Select(fs => (Simbolo: fs, Nota: BahrHidro.Core.Routing.ClassificadorRegistro.Pontuacao(fs.FamilyName, fs.Name, preferPressureValve)))
+                    .Where(x => x.Nota >= 0)
+                    .OrderByDescending(x => x.Nota).ThenBy(x => x.Simbolo.FamilyName).ThenBy(x => x.Simbolo.Name)
+                    .Select(x => x.Simbolo).FirstOrDefault();
 
                 if (chosen == null)
                 {
-                    RelatorioOperacao.RegistrarAviso($"Registro de {(preferPressureValve ? "pressão" : "gaveta")} não inserido: nenhuma família de registro carregada no projeto.", pipe.Id);
+                    RelatorioOperacao.RegistrarAviso($"Registro de {(preferPressureValve ? "pressão" : "gaveta")} não inserido: nenhuma família de registro/válvula de bloqueio reconhecida no projeto (aceitos: registro, gaveta, esfera, válvula, Gerpex/LBP under plaster valve).", pipe.Id);
                     return false;
                 }
                 if (!chosen.IsActive) chosen.Activate();
