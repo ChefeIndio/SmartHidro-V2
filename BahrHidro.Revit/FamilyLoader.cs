@@ -77,7 +77,7 @@ namespace BahrHidro.Revit
                             }
                         }
                     }
-                    catch { }
+                    catch (Exception exLog) { BahrHidro.Core.Diagnostics.LogLocal.Registrar(exLog, "FamilyLoader.cs:80"); }
                 }
             }
 
@@ -92,7 +92,7 @@ namespace BahrHidro.Revit
                 {
                     t.Start();
                     LoadAll();
-                    t.Commit();
+                    t.ConfirmarOuFalhar();
                 }
             }
 
@@ -145,7 +145,7 @@ namespace BahrHidro.Revit
                             dirs.Add(libDir);
                     }
                 }
-                catch { }
+                catch (Exception exLog) { BahrHidro.Core.Diagnostics.LogLocal.Registrar(exLog, "FamilyLoader.cs:148"); }
             }
 
             return dirs;
@@ -184,7 +184,7 @@ namespace BahrHidro.Revit
                         fallback ??= file;
                     }
                 }
-                catch { }
+                catch (Exception exLog) { BahrHidro.Core.Diagnostics.LogLocal.Registrar(exLog, "FamilyLoader.cs:187"); }
             }
             return fallback;
         }
@@ -197,12 +197,12 @@ namespace BahrHidro.Revit
             {
                 string current = stack.Pop();
                 string[] files = Array.Empty<string>();
-                try { files = Directory.GetFiles(current, "*.rfa"); } catch { }
+                try { files = Directory.GetFiles(current, "*.rfa"); } catch (Exception exLog) { BahrHidro.Core.Diagnostics.LogLocal.Registrar(exLog, "FamilyLoader.cs:200"); }
                 foreach (var f in files)
                     yield return f;
 
                 string[] subDirs = Array.Empty<string>();
-                try { subDirs = Directory.GetDirectories(current); } catch { }
+                try { subDirs = Directory.GetDirectories(current); } catch (Exception exLog) { BahrHidro.Core.Diagnostics.LogLocal.Registrar(exLog, "FamilyLoader.cs:205"); }
                 foreach (var d in subDirs)
                     stack.Push(d);
             }

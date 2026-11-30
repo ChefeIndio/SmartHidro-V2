@@ -27,7 +27,7 @@ namespace BahrHidro.Core.Hydraulic.Reservoirs
             int population,
             int reserveDays = 1,
             double fireReserveLiters = 0,
-            double lowerReservoirPercentage = 0.60) // Padrão: 60% em baixo, 40% em cima
+            double lowerReservoirPercentage = 0.60) // Padrão: 60% do volume potável em baixo, 40% em cima (a RTI vai toda em cima)
         {
             if (population <= 0) throw new ArgumentException("A população deve ser maior que zero.");
             if (reserveDays <= 0) throw new ArgumentException("Os dias de reserva devem ser de pelo menos 1.");
@@ -50,13 +50,15 @@ namespace BahrHidro.Core.Hydraulic.Reservoirs
             // 2. Cálculo do Consumo Diário e Volume Total Necessário
             double dailyConsumption = population * perCapitaConsumption;
             
-            // O volume total é o consumo diário multiplicado pelos dias de segurança + reserva de incêndio (se houver)
-            double totalVolume = (dailyConsumption * reserveDays) + fireReserveLiters;
+            // Volume potável = consumo diário x dias de reserva. É ele que se reparte entre cisterna e reservatório superior.
+            double potavel = dailyConsumption * reserveDays;
+            double totalVolume = potavel + fireReserveLiters;
 
-            // 3. Distribuição do volume (Inferior vs Superior)
-            // Se for uma casa simples (sem reserva de incêndio ou cisterna), tudo pode ir para cima (percentagem = 0)
-            double lowerVolume = totalVolume * lowerReservoirPercentage;
-            double upperVolume = totalVolume - lowerVolume;
+            // A Reserva Técnica de Incêndio fica INTEIRA no reservatório superior (alimenta os hidrantes por gravidade e tem a tomada de
+            // consumo acima dela): antes ela era dividida 60/40 junto com o volume potável, deixando parte da RTI na cisterna e
+            // divergindo do dimensionamento de bombeamento (ReservoirAndPumpingCalculator), que já a coloca toda em cima.
+            double lowerVolume = potavel * lowerReservoirPercentage;
+            double upperVolume = potavel - lowerVolume + fireReserveLiters;
 
             return new ReservoirSizingResult(
                 dailyConsumption,

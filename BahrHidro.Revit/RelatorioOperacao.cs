@@ -118,6 +118,21 @@ namespace BahrHidro.Revit
             AdicionarNoAtualOuArquivo(entrada);
         }
 
+        /// <summary>Garante que a reversão apareça no relatório mesmo quando o preprocessador de falhas não chegou a registrá-la.</summary>
+        internal static void RegistrarReversaSeAusente(string transacao)
+        {
+            var atual = Atual;
+            if (atual != null && atual.TransacaoRevertida) return;
+            MarcarTransacaoRevertida(transacao);
+        }
+
+        /// <summary>Depois que uma nova tentativa (modo tolerante) grava com sucesso, a reversão da 1ª tentativa deixa de ser o resultado final.</summary>
+        internal static void RecuperadoPorNovaTentativa()
+        {
+            var atual = Atual;
+            if (atual != null) atual.TransacaoRevertida = false;
+        }
+
         private static void AdicionarNoAtualOuArquivo(Entrada entrada)
         {
             var atual = Atual;

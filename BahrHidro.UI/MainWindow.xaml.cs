@@ -29,6 +29,7 @@ namespace BahrHidro.UI
         private IRevitBimBridge? _revitBridge;
         private NetworkCalculationResult? _ultimoResultadoDaRede;
         private Dictionary<Guid, double> _diametrosOriginaisRevit = new();
+        private IReadOnlyList<OcorrenciaDiagnostico> _ultimoDiagnostico = Array.Empty<OcorrenciaDiagnostico>();
         private readonly HashSet<Guid> _trechosManuais = new();
         private List<ResultadoTrechoGridItem> _todosResultadosTrechos = new();
         private Guid? _trechoSelecionadoParaEdicaoId;
@@ -154,7 +155,7 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
                     ? $"Projeto: {info.ProjectName} — {raioX}"
                     : raioX;
                 }
-                catch { }
+                catch (Exception exLog) { BahrHidro.Core.Diagnostics.LogLocal.Registrar(exLog, "MainWindow.xaml.cs:158"); }
             };
         }
 
@@ -171,7 +172,7 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
                 if (produtos.Count > 0)
                     PreencherListaMateriais(produtos.Select(p => p.Material).Distinct().OrderBy(m => m.ToString()).ToList());
             }
-            catch { }
+            catch (Exception exLog) { BahrHidro.Core.Diagnostics.LogLocal.Registrar(exLog, "MainWindow.xaml.cs:175"); }
         }
 
         private void NavegadorTree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
@@ -324,7 +325,7 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
                                 AlturaPontoMetros = BahrHidro.Core.Routing.TracadoAutomaticoPlanner.ObterAlturaNormativaMetros(tipo)
                             });
                         }
-                        catch { }
+                        catch (Exception exLog) { BahrHidro.Core.Diagnostics.LogLocal.Registrar(exLog, "MainWindow.xaml.cs:328"); }
                     }
                 }
                 string msgTracado = BahrHidro.Core.Routing.TracadoAutomaticoPlanner.GerarTracado3DCallback(listaPontos);
@@ -537,12 +538,22 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
                 // Auditoria C12: dimensionamento iterativo com verificação de pressão dinâmica mínima nos
                 // pontos e pressão estática máxima (NBR 5626:2020). Antes: só velocidade ≤ 3 m/s.
                 // Os diâmetros editados na grade já estão nos trechos da rede (InternalDiameterMm) e são preservados e propagados.
+                bool usarFwh = RedeMetodoPerdaComboBox?.SelectedItem is ComboBoxItem mi && Equals(mi.Tag, "FWH");
+                bool minimoPorAparelho = RedePressaoPorAparelhoCheckBox?.IsChecked != false;
+                var criteriosRede = new CriteriosRedeAgua
+                {
+                    PressaoDinamicaMinimaPontoMca = pressaoMinimaPonto,
+                    PressaoMinimaPorNo = minimoPorAparelho ? PressaoMinimaAparelho.PorNos(_network.Nodes) : new Dictionary<Guid, double>(),
+                    MetodoPerda = usarFwh ? MetodoPerdaCarga.FairWhippleHsiao : MetodoPerdaCarga.DarcyWeisbach,
+                    MaterialFwh = MaterialFwh.Plastico   // PVC e PPR do catálogo são plásticos (constantes 8,69·10⁶ / 1,75 / 4,75)
+                };
                 var projeto = DimensionamentoGlobal.Executar(
                     _network,
                     opcoesDiametro,
                     null,
-                    new CriteriosRedeAgua { PressaoDinamicaMinimaPontoMca = pressaoMinimaPonto },
+                    criteriosRede,
                     viscosidade).Projeto;
+                _ultimoDiagnostico = DiagnosticoRede.Gerar(projeto, criteriosRede);
                 var res = projeto.Calculo;
                 var pesosAcumulados = DimensionamentoGlobal.PesosAcumulados(_network);
                 var pressaoPorNo = res.Nodes.ToDictionary(n => n.NodeId, n => n.AvailablePressureMca);
@@ -570,7 +581,9 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
                             origMm,
                             segObj.AbsoluteRoughnessMm,
                             viscosidade,
-                            segObj.TotalLossCoefficientK);
+                            segObj.TotalLossCoefficientK,
+                            criteriosRede.MetodoPerda,
+                            criteriosRede.MaterialFwh);
                         origVel = calcOrig.VelocityMetersPerSecond;
                         origDh = calcOrig.TotalHeadLossMeters;
                     }
@@ -787,6 +800,15 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
                 sb.AppendLine($"Ponto crítico: {pior.NodeName} — {pior.PressaoDinamicaMca.ToString("F2", PtBr)} m.c.a. (mín. {pior.PressaoMinimaExigidaMca.ToString("F2", PtBr)}).");
             foreach (var alerta in projeto.Alertas.Take(6))
                 sb.AppendLine("• " + alerta);
+
+            // Diagnóstico por trecho/ponto (nomes "Tubo NN" iguais aos do modelo e da tabela), do mais grave ao menos grave
+            var relevantes = _ultimoDiagnostico.Where(o => o.Severidade != SeveridadeDiagnostico.Info).ToList();
+            if (relevantes.Count > 0)
+            {
+                sb.AppendLine($"Diagnóstico ({relevantes.Count(o => o.Severidade == SeveridadeDiagnostico.Critico)} crítico(s), {relevantes.Count(o => o.Severidade == SeveridadeDiagnostico.Atencao)} atenção):");
+                foreach (var o in relevantes.Take(10)) sb.AppendLine("  " + DiagnosticoRede.Formatar(o));
+                if (relevantes.Count > 10) sb.AppendLine($"  … e mais {relevantes.Count - 10} ocorrência(s).");
+            }
 
             ParecerTecnicoAguaFriaText.Text = sb.ToString().TrimEnd();
             if (StatusCalculoAguaFriaText != null && !projeto.Conforme)
@@ -1316,7 +1338,7 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
                     double margem = TryParsePtBrDouble(MemMargemPerdaTextBox.Text, out double m) && m >= 0 ? m : 10.0;
                     _ultimoBomExtraido = await _revitBridge.ExtractBomFromRevit(MemObraTextBox.Text.Trim(), margem);
                 }
-                catch { }
+                catch (Exception exLog) { BahrHidro.Core.Diagnostics.LogLocal.Registrar(exLog, "MainWindow.xaml.cs:1341"); }
             }
 
             if (_ultimoResultadoDaRede == null && (_ultimoBomExtraido == null || (_ultimoBomExtraido.Pipes.Count == 0 && _ultimoBomExtraido.Fittings.Count == 0)))
@@ -1435,7 +1457,7 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
                         SourceDescription = "Catálogo Padrão Automático"
                     });
                 }
-                catch { }
+                catch (Exception exLog) { BahrHidro.Core.Diagnostics.LogLocal.Registrar(exLog, "MainWindow.xaml.cs:1460"); }
             }
         }
 
@@ -1528,6 +1550,32 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
                 if (_revitBridge != null && _pipeIdsPorTrecho.TryGetValue(item.SegmentId, out var idsRevit) && idsRevit.Count > 0)
                     _ = SelecionarNoRevitAsync(idsRevit);
             }
+        }
+
+        /// <summary>B5: seleciona no Revit o "Tubo NN" da primeira ocorrência crítica (ou de atenção) do diagnóstico.</summary>
+        private async void LocalizarCriticoRevit_Click(object sender, RoutedEventArgs e)
+        {
+            var alvo = _ultimoDiagnostico.Where(o => o.Severidade != SeveridadeDiagnostico.Info && o.IdAlvo.HasValue)
+                .OrderBy(o => o.Severidade).FirstOrDefault();
+            if (alvo == null || _revitBridge == null)
+            {
+                MessageBox.Show(alvo == null ? "Nenhuma ocorrência crítica ou de atenção para localizar." : "Sem conexão com o Revit.", "Smart Hidro", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            Guid segmentoId = alvo.IdAlvo!.Value;
+            if (alvo.TipoAlvo == "Ponto")
+            {
+                // ponto (nó) → trecho que chega nele
+                var chegando = _network.Segments.FirstOrDefault(s => s.EndNodeId == alvo.IdAlvo.Value);
+                if (chegando == null) return;
+                segmentoId = chegando.Id;
+            }
+            if (!_pipeIdsPorTrecho.TryGetValue(segmentoId, out var ids) || ids.Count == 0)
+            {
+                MessageBox.Show($"{alvo.NomeAlvo}: sem elementos do Revit associados (importe novamente o traçado).", "Smart Hidro", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            await SelecionarNoRevitAsync(ids);
         }
 
         private async Task SelecionarNoRevitAsync(IReadOnlyList<long> ids)
@@ -2755,7 +2803,7 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
                     CriticalNodePressureMca = pump.CriticalNodeCurrentPressure
                 };
             }
-            catch { }
+            catch (Exception exLog) { BahrHidro.Core.Diagnostics.LogLocal.Registrar(exLog, "MainWindow.xaml.cs:2780"); }
 
             if (nosConsumo.Count > 0 && BoilerPressaoTextBox != null)
             {
@@ -2800,7 +2848,7 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
                     double margem = TryParsePtBrDouble(MemMargemPerdaTextBox?.Text ?? "10", out double m) && m >= 0 ? m : 10.0;
                     _ultimoBomExtraido = await _revitBridge.ExtractBomFromRevit(MemObraTextBox?.Text?.Trim() ?? "", margem);
                 }
-                catch { }
+                catch (Exception exLog) { BahrHidro.Core.Diagnostics.LogLocal.Registrar(exLog, "MainWindow.xaml.cs:2825"); }
             }
 
             var snap = BuildCurrentEngineeringSnapshot();
@@ -3135,7 +3183,7 @@ VerificarPressaoEstaticaMaximaVrp();
                         _snapshot.ColdWaterDiagnosticAlerts.Add(vrpAlert);
                 }
             }
-            catch { }
+            catch (Exception exLog) { BahrHidro.Core.Diagnostics.LogLocal.Registrar(exLog, "MainWindow.xaml.cs:3160"); }
         }
 
         private async void GerarDocumentacao3DAbnt_Click(object sender, RoutedEventArgs e)
@@ -4317,7 +4365,7 @@ VerificarPressaoEstaticaMaximaVrp();
                                 topY = pt.Y;
                         }
                     }
-                    catch { }
+                    catch (Exception exLog) { BahrHidro.Core.Diagnostics.LogLocal.Registrar(exLog, "MainWindow.xaml.cs:4342"); }
                     sv.Height = Math.Max(300, winH - topY - 18);
                 }
                 UpdateScrollTree(child, winH);

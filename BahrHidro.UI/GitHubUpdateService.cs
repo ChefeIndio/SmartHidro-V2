@@ -59,7 +59,7 @@ namespace BahrHidro.UI
                     if (state != null) return state;
                 }
             }
-            catch { }
+            catch (Exception exLog) { BahrHidro.Core.Diagnostics.LogLocal.Registrar(exLog, "GitHubUpdateService.cs:62"); }
             return new LocalVersionState();
         }
 

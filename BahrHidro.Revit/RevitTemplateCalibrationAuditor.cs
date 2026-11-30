@@ -230,7 +230,7 @@ namespace BahrHidro.Revit
                     }
                 }
 
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             return createdLogs.Count == 0

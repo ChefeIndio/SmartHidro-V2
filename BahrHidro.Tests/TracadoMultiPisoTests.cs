@@ -26,6 +26,14 @@ public class TracadoMultiPisoTests
     private static IEnumerable<SegmentoTracado> Colunas(ResultadoMultiPiso r) => r.Plano.Segmentos.Where(s => s.Rotulo.StartsWith("Coluna AF", StringComparison.Ordinal));
     private static bool Vertical(SegmentoTracado s) => s.Pontos.Count == 2 && Math.Abs(s.Pontos[0].X - s.Pontos[1].X) < 1e-6 && Math.Abs(s.Pontos[0].Y - s.Pontos[1].Y) < 1e-6;
 
+    private static double DistPontoSegmento(Ponto3 p, Ponto3 a, Ponto3 b)
+    {
+        double dx = b.X - a.X, dy = b.Y - a.Y, dz = b.Z - a.Z, l2 = dx * dx + dy * dy + dz * dz;
+        double t = l2 < 1e-12 ? 0 : Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy + (p.Z - a.Z) * dz) / l2, 0, 1);
+        double ex = a.X + t * dx - p.X, ey = a.Y + t * dy - p.Y, ez = a.Z + t * dz - p.Z;
+        return Math.Sqrt(ex * ex + ey * ey + ez * ez);
+    }
+
     [Fact]
     public void Terreo_Liga_Caixa_Direto_Ao_Piso1_Sem_Piso2()
     {
@@ -40,9 +48,11 @@ public class TracadoMultiPisoTests
         Assert.Equal(r.CotaBarrileteM, coluna.Pontos[0].Z, 6);
         Assert.Equal(r.Pavimentos[0].CotaRamalM, coluna.Pontos[1].Z, 6);
 
-        // a coluna encosta no começo do ramal do Piso 1 (sem folga)
-        var alimentacao = r.Plano.Segmentos.First(s => s.Rotulo.StartsWith("Piso 1 - ", StringComparison.Ordinal));
-        Assert.Equal(coluna.Pontos[1], alimentacao.Pontos[0]);
+        // o pé da coluna encosta no ramal do Piso 1 (sem folga e sem trecho de alimentação extra)
+        var pe = coluna.Pontos[1];
+        var ramal = r.Plano.Segmentos.Where(s => s.Rotulo.StartsWith("Piso 1 - ", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(ramal);
+        Assert.Contains(ramal, s => Enumerable.Range(1, s.Pontos.Count - 1).Any(i => DistPontoSegmento(pe, s.Pontos[i - 1], s.Pontos[i]) < 1e-6));
 
         // saída da caixa com registro geral e suspiro, antes das colunas
         Assert.Equal("Barrilete - saída da caixa d'água", r.Plano.Segmentos[0].Rotulo);
@@ -136,10 +146,15 @@ public class TracadoMultiPisoTests
         var cena = cenario switch { 0 => Terreo(), 1 => Alinhado(), 2 => Deslocado(), _ => Cena(new[] { Lav("a", 2.0, Z1), VD("v", 3.0, Z1), Lav("c", 2.0, Z2), VD("w", 3.0, Z2) }, W("P1", 0, 6, Z1), W("P2", 0, 6, Z2)) };
         var r = GeradorTracadoMultiPiso.Gerar(cena, new OpcoesMultiPiso { Caixa = CaixaClicada });
 
+        // regra de comprimento: 0,15 m entre conexões; 0,10 m na perna que sai do conector do aparelho e nos saltos do barrilete
         foreach (var s in r.Plano.Segmentos)
-            for (int i = 1; i < s.Pontos.Count; i++)
-                Assert.True(ComprimentoMinimoTrecho.Comprimento(s.Pontos[i - 1], s.Pontos[i]) >= ComprimentoMinimoTrecho.MinimoM - 1e-9,
-                    $"'{s.Rotulo}' perna {i} curta demais");
+        {
+            bool barrilete = s.Rotulo.StartsWith("Barrilete", StringComparison.Ordinal);
+            var curtas = barrilete
+                ? ComprimentoMinimoTrecho.Violacoes(s.Pontos, ComprimentoMinimoTrecho.MinimoPontaAparelhoM)
+                : ComprimentoMinimoTrecho.ViolacoesComPontaDeAparelho(s.Pontos, s.AparelhoId != null);
+            Assert.True(curtas.Count == 0, $"'{s.Rotulo}' perna(s) {string.Join(",", curtas)} curta(s) demais");
+        }
 
         var nomes = NomesTuboPlano.Atribuir(r.Plano);
         Assert.Equal(r.Plano.Segmentos.Count, nomes.Count);

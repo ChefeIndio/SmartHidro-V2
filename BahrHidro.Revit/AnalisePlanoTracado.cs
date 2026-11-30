@@ -1,0 +1,77 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using BahrHidro.Core.Routing;
+
+namespace BahrHidro.Revit
+{
+    /// <summary>
+    /// Verificações do plano ANTES de criar tubos: colisões/sobreposições, quantitativo previsto e (multi-pavimento) continuidade e esquema vertical.
+    /// Só lê o plano do Core e escreve arquivos na pasta de logs; nunca altera o modelo.
+    /// </summary>
+    internal static class AnalisePlanoTracado
+    {
+        public static void Executar(PlanoDeTracado plano, ResultadoMultiPiso? multi, List<string> logs)
+        {
+            string carimbo = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+
+            try
+            {
+                var conflitos = VerificadorColisoes.Verificar(plano.Segmentos);
+                foreach (var c in conflitos.Take(10))
+                {
+                    string msg = c.Tipo == TipoConflito.Sobreposicao
+                        ? $"Tubos sobrepostos no plano: '{c.RotuloA}' e '{c.RotuloB}' (um volta sobre o outro). O Revit pode recusar a ligação."
+                        : $"Folga insuficiente entre sistemas: '{c.RotuloA}' x '{c.RotuloB}' ({c.DistanciaLivreM * 100:F1} cm entre as superfícies; mínimo 2 cm).";
+                    logs.Add("[Colisão] " + msg);
+                    RelatorioOperacao.RegistrarAviso(msg);
+                }
+                if (conflitos.Count > 10) logs.Add($"[Colisão] … e mais {conflitos.Count - 10} ocorrência(s).");
+            }
+            catch (Exception ex) { RelatorioOperacao.Registrar(ex, "Verificação de colisões do plano falhou"); }
+
+            try
+            {
+                var q = QuantitativoRede.Calcular(plano);
+                logs.Add($"[Quantitativo previsto] {q.ComprimentoTotalM:F2} m de tubo: " +
+                         string.Join("; ", q.Tubos.Select(t => $"{t.Sistema} DN {t.DiametroMm:F0}: {t.ComprimentoM:F2} m")) +
+                         (q.Conexoes.Count > 0 ? " | Conexões: " + string.Join(", ", q.Conexoes.Select(c => $"{c.Quantidade} {c.Descricao}")) : ""));
+                string arq = Gravar($"smarthidro-quantitativo-{carimbo}.csv", q.ParaCsv(), new UTF8Encoding(true));
+                if (arq != null) logs.Add($"[Quantitativo previsto] Planilha salva em {arq}");
+            }
+            catch (Exception ex) { RelatorioOperacao.Registrar(ex, "Quantitativo do plano falhou"); }
+
+            if (multi == null) return;
+            try
+            {
+                foreach (var m in EsquemaVertical.ValidarContinuidade(multi))
+                {
+                    logs.Add("[Continuidade vertical] " + m);
+                    RelatorioOperacao.RegistrarAviso(m);
+                }
+                string arq = Gravar($"smarthidro-esquema-vertical-{carimbo}.svg", EsquemaVertical.GerarSvg(multi), new UTF8Encoding(false));
+                if (arq != null) logs.Add($"[Esquema vertical] Diagrama salvo em {arq} (abra no navegador).");
+            }
+            catch (Exception ex) { RelatorioOperacao.Registrar(ex, "Esquema vertical falhou"); }
+        }
+
+        private static string? Gravar(string nome, string conteudo, Encoding enc)
+        {
+            try
+            {
+                string pasta = RelatorioOperacao.PastaLogs();
+                Directory.CreateDirectory(pasta);
+                string caminho = Path.Combine(pasta, nome);
+                File.WriteAllText(caminho, conteudo, enc);
+                return caminho;
+            }
+            catch (Exception ex)
+            {
+                RelatorioOperacao.Registrar(ex, $"Arquivo '{nome}' não gravado");
+                return null;
+            }
+        }
+    }
+}

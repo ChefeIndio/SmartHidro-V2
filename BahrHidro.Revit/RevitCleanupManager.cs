@@ -89,7 +89,7 @@ namespace BahrHidro.Revit
             {
                 tx.Start();
                 doc.Delete(allIds.ToList());
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             string summary = $"Limpeza concluída: {pipesCount} tubo(s), {fittingsCount} conexão(ões) e {viewsCount} vista(s)/prancha(s) removidos.";

@@ -250,7 +250,7 @@ namespace BahrHidro.Revit
                         viewsAnnotated++;
                 }
 
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             if (elevationViews.Count > 0)

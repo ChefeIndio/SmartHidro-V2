@@ -49,7 +49,7 @@ namespace BahrHidro.Revit
                 var lista = new List<Pipe>();
                 // comprimento mínimo de 0,15 m entre conexões: evita "Line is too short" quando o diâmetro aumenta depois
                 var pontos = PosProcessadorTracado.GarantirComprimentoMinimo(seg.Pontos);
-                int curtas = ComprimentoMinimoTrecho.Violacoes(pontos).Count;
+                int curtas = ComprimentoMinimoTrecho.ViolacoesComPontaDeAparelho(pontos, seg.AparelhoId != null).Count;
                 if (curtas > 0)
                     RelatorioOperacao.RegistrarAviso($"[Comprimento] '{seg.Rotulo}': {curtas} perna(s) < 0,15 m não puderam ser alongadas sem mover as pontas; o Revit pode recusar peças maiores nesses pontos.");
                 for (int i = 1; i < pontos.Count; i++)

@@ -115,7 +115,7 @@ namespace BahrHidro.Revit
                     }
                     catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
                 }
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             return $"Sincronização concluída! {criados} novo(s) tipo(s) de tubo criados no projeto atual do Revit 2026.";
@@ -152,7 +152,7 @@ namespace BahrHidro.Revit
                     {
                         tx.Start();
                         doc.SetDefaultElementTypeId(ElementTypeGroup.PipeType, pt.Id);
-                        tx.Commit();
+                        tx.ConfirmarOuFalhar();
                     }
                     var cmd = RevitCommandId.LookupPostableCommandId(PostableCommand.Pipe);
                     if (cmd != null && uiApp.CanPostCommand(cmd))
@@ -176,7 +176,7 @@ namespace BahrHidro.Revit
                         if (sid != null && sid != ElementId.InvalidElementId)
                             symbol = doc.GetElement(sid) as FamilySymbol;
                     }
-                    tx.Commit();
+                    tx.ConfirmarOuFalhar();
                 }
             }
 
@@ -222,7 +222,7 @@ namespace BahrHidro.Revit
                                 if (sid != null && sid != ElementId.InvalidElementId)
                                     symbol = doc.GetElement(sid) as FamilySymbol;
                             }
-                            tx.Commit();
+                            tx.ConfirmarOuFalhar();
                         }
                         break;
                     }
@@ -237,7 +237,7 @@ namespace BahrHidro.Revit
                     {
                         tx.Start();
                         symbol.Activate();
-                        tx.Commit();
+                        tx.ConfirmarOuFalhar();
                     }
                 }
                 uidoc.PromptForFamilyInstancePlacement(symbol);

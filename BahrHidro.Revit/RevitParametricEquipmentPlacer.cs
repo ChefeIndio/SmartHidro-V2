@@ -63,7 +63,7 @@ namespace BahrHidro.Revit
                     createdIds.Add(ds.Id);
                 }
 
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             string summary = $"Reservatórios inseridos no 3D: Inferior ({res.CommercialLowerReservoirLiters:N0} L) e Superior ({res.CommercialUpperReservoirLiters:N0} L) com dimensões paramétricas NBR 5626.";
@@ -178,7 +178,7 @@ namespace BahrHidro.Revit
                     createdIds.Add(ds.Id);
                 }
 
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             string summary = res.SumidouroViavel

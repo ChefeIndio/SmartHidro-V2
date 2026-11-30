@@ -56,3 +56,12 @@
 4. Sobrado com VD: coluna exclusiva mesmo com banheiros alinhados.
 5. Caixa existente, ponto clicado e automático; suspiro no sistema de ventilação.
 6. Rodar Dimensionar e Aplicar Tudo após o traçado (nomes Tubo NN preservados).
+
+## Traçado básico (v5.8)
+
+- **Plano de cota do ramal** (`PlanoCotas.AjustarParaPrumadas`): o plano é movido para que cada descida de aparelho seja nula ou ≥ 0,15 m, sem coincidir (±0,08 m) com planos de outras colunas.
+- **Pernas mínimas**: 0,15 m entre conexões; 0,10 m na perna que sai do conector do aparelho e nos saltos do barrilete (`ComprimentoMinimoTrecho.ViolacoesComPontaDeAparelho`).
+- **Grade de roteamento**: sem linhas de preenchimento uniformes (`PassoPreenchimentoM = 50`); só há cruzamentos onde existem pontos reais, o que elimina desvios e quebras arbitrárias.
+- **Pé da coluna** (`AncorarNoTronco`): fica sobre a linha do tronco, afastado dos pés dos aparelhos, para a coluna nunca sobrepor uma perna de aparelho.
+- **Colunas de válvula de descarga**: cada uma em plano próprio, do mesmo lado do conector do vaso; o conector de um vaso não pode ser plano de outra coluna; as alimentações partem do lado da origem oposto aos aparelhos.
+- **Revit**: a caixa d'água vira um bloco 3D permanente (DirectShape) na saída escolhida, substituído a cada nova geração; tubos que voltam sobre si mesmos não são ligados (evita "modificado para direção oposta"); o relatório deixa de dizer "revertida" quando a nova tentativa tolerante grava.

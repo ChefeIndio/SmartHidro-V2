@@ -132,6 +132,7 @@ namespace BahrHidro.Revit
 
         public static RevitNetworkExtractionResult ExtractAutomaticFromDocument(Document doc, int subNetworkIndex = -1, double streetPressureMca = 15.0)
         {
+            _familiasSemK.Clear();
             var allPipes = new FilteredElementCollector(doc)
                 .OfClass(typeof(Pipe))
                 .WhereElementIsNotElementType()
@@ -222,6 +223,7 @@ namespace BahrHidro.Revit
 
         public static RevitNetworkExtractionResult ExtractFromStartElement(Document doc, Element startElement)
         {
+            _familiasSemK.Clear();
             var result = ExtractFromStartElementInternal(doc, startElement, allowedElements: null);
             AtribuirNomesTubo(result);
             int totalPipesCount = result.PipesBySegmentId.Values.Sum(list => list.Count);
@@ -751,7 +753,7 @@ namespace BahrHidro.Revit
                 EndNodeId = endNodeId,
                 LengthMeters = Math.Max(0.10, Math.Round(lengthMeters, 3)),
                 InternalDiameterMm = null,
-                AbsoluteRoughnessMm = 0.001,
+                AbsoluteRoughnessMm = RugosidadePorMaterial(pipes),
                 TotalLossCoefficientK = Math.Round(totalK, 2)
             };
 
@@ -763,7 +765,10 @@ namespace BahrHidro.Revit
                 {
                     try
                     {
-                        Parameter? dParam = p.get_Parameter(BuiltInParameter.RBS_PIPE_DIAMETER_PARAM);
+                        // O dimensionamento usa o diâmetro INTERNO (catálogo do fabricante); o parâmetro "Diâmetro" do Revit é o NOMINAL.
+                        // Comparar nominal com interno marcava todo trecho como "alterado". Prefere o interno e cai para o nominal só se faltar.
+                        Parameter? dParam = p.get_Parameter(BuiltInParameter.RBS_PIPE_INNER_DIAM_PARAM);
+                        if (dParam == null || !dParam.HasValue || dParam.AsDouble() <= 0) dParam = p.get_Parameter(BuiltInParameter.RBS_PIPE_DIAMETER_PARAM);
                         if (dParam != null && dParam.HasValue)
                         {
                             diametros.Add(UnitUtils.ConvertFromInternalUnits(dParam.AsDouble(), UnitTypeId.Millimeters));
@@ -778,6 +783,21 @@ namespace BahrHidro.Revit
             result.Network.AddSegment(segment);
             result.PipesBySegmentId[segmentId] = new List<Pipe>(pipes);
             result.OriginalDiametersMmBySegmentId[segmentId] = originalDiameterMm;
+        }
+
+        private static double RugosidadePorMaterial(List<Pipe> pipes)
+        {
+            try
+            {
+                var p = pipes.FirstOrDefault();
+                if (p == null) return BahrHidro.Core.Hydraulic.RugosidadeMaterial.PadraoMm;
+                return BahrHidro.Core.Hydraulic.RugosidadeMaterial.Mm(p.PipeType?.Name, p.PipeSegment?.Name);
+            }
+            catch (System.Exception ex)
+            {
+                RelatorioOperacao.Registrar(ex, "Material do tubo não lido: rugosidade padrão adotada");
+                return BahrHidro.Core.Hydraulic.RugosidadeMaterial.PadraoMm;
+            }
         }
 
         private static ConnectorSet? GetConnectors(Element element)
@@ -850,6 +870,8 @@ namespace BahrHidro.Revit
         // Coeficiente K pelo nome da peça. Auditoria E4: "te" era testado antes de "retencao" (válvula de
         // retenção recebia 0,9 em vez de 2,5) e o joelho tinha K = 0,9 aqui e 1,2 no FittingCatalog.
         // Agora os valores vêm do FittingCatalog e a ordem testa as peças específicas primeiro, por palavras.
+        private static readonly HashSet<string> _familiasSemK = new(StringComparer.OrdinalIgnoreCase);
+
         private static double EstimateFittingK(FamilyInstance fi)
         {
             var p = BahrHidro.Core.Classification.SistemaHidraulicoClassifier.Tokenizar($"{fi.Symbol?.FamilyName} {fi.Name}");
@@ -866,6 +888,11 @@ namespace BahrHidro.Revit
             if (Tem("joelho", "cotovelo", "elbow")) return K("Joelho 90°", 1.2);
             if (Palavra("te", "tee")) return K("Tê (Passagem Direta)", 0.9);
             if (Tem("reducao", "bucha", "reducer")) return K("Redução", 0.3);
+
+            // Peça fora do catálogo de K: antes entrava 0,5 em silêncio. Agora aparece no relatório, uma vez por família.
+            string familia = $"{fi.Symbol?.FamilyName} {fi.Name}".Trim();
+            if (_familiasSemK.Add(familia))
+                RelatorioOperacao.RegistrarAviso($"Peça '{familia}' sem coeficiente K conhecido: adotado K = 0,5 na perda localizada. Nomeie a família (joelho, tê, registro...) ou ajuste o K no trecho.", fi.Id);
             return 0.5;
         }
 

@@ -270,7 +270,7 @@ namespace BahrHidro.Revit
                     catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
                 }
 
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             if (firstSheet != null)

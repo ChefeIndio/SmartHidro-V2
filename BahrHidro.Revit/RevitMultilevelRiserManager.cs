@@ -244,7 +244,7 @@ columnNodesZ.AddRange(allNodesZ);
                     }
                 }
 
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             if (risersCreated == 0)

@@ -399,7 +399,7 @@ namespace BahrHidro.Revit
                 }
             }
 
-            tx.Commit();
+            tx.ConfirmarOuFalhar();
 
             return
                 $"Traçado 3D alinhado às paredes concluído!\n\n" +

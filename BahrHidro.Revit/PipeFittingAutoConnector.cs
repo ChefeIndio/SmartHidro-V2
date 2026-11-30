@@ -220,6 +220,12 @@ namespace BahrHidro.Revit
                                         RelatorioOperacao.Registrar(exJoelho, "Joelho não criado: ponta deixada livre (ligar direto desfaria o traçado). Verifique trecho curto ou Preferências de Roteamento", pipes[i].Id);
                                     }
                                 }
+                                else if (angle <= 0.03)
+                                {
+                                    // as duas pontas apontam para o mesmo lado: um tubo volta sobre o outro (sobreposição).
+                                    // Ligar assim o Revit recusa ("modificado para direção oposta") e desfaz tudo; deixa livre e avisa.
+                                    RelatorioOperacao.RegistrarAviso("Dois tubos se sobrepõem (um volta sobre o outro) neste ponto; não foram ligados. Afaste o ponto ou refaça o traçado.", pipes[i].Id);
+                                }
                                 else if (Math.Abs(cA.Radius - cB.Radius) > 0.001)
                                 {
                                     try

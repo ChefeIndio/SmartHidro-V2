@@ -266,7 +266,7 @@ namespace BahrHidro.Revit
                     vistasRemovidas = remover.Count;
                 }
 
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             // Abre automaticamente o primeiro isométrico gerado para visualização imediata

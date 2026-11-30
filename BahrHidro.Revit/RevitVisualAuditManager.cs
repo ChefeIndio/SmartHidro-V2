@@ -79,7 +79,7 @@ namespace BahrHidro.Revit
                     catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
                 }
 
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             int totalPainted = approvedCount + highVelCount + lowPressCount;
@@ -120,7 +120,7 @@ namespace BahrHidro.Revit
                     }
                     catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
                 }
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             return (cleared, $"Cores restauradas em {cleared} tubulação(ões) na vista '{activeView.Name}'.");

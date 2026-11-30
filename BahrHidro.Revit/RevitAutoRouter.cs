@@ -139,7 +139,7 @@ namespace BahrHidro.Revit
                         Plane plane = Plane.CreateByNormalAndOrigin(XYZ.BasisZ, new XYZ(0, 0, zFeet));
                         doc.ActiveView.SketchPlane = SketchPlane.Create(doc, plane);
                     }
-                    tx.Commit();
+                    tx.ConfirmarOuFalhar();
                 }
 
                 XYZ picked = uidoc.Selection.PickPoint($"Clique no local onde fica '{spec.Category}' no DWG/3D:");
@@ -710,7 +710,7 @@ namespace BahrHidro.Revit
                         logs.Add($"[Conexões] {pendencias.Count} ponto(s) do traçado ficaram sem joelho/tê. Os ids estão no relatório da operação; verifique as Preferências de Roteamento do tipo de tubo.");
                 }
 
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             double totalLengthMeters = Math.Round(UnitUtils.ConvertFromInternalUnits(totalLengthFeet, UnitTypeId.Meters), 2);
@@ -752,6 +752,7 @@ namespace BahrHidro.Revit
             PlanoDeTracado plano;
             Func<double, ElementId>? nivelPorCota = null;
             Func<SegmentoTracado, ElementId?>? sistemaDoSegmento = null;
+            ResultadoMultiPiso? resultadoMulti = null;
             if (multiPiso)
             {
                 var pc = request.PontoCaixa;
@@ -761,6 +762,7 @@ namespace BahrHidro.Revit
                 if (!Enum.TryParse<ModoDistribuicaoVertical>(request.ModoDistribuicao, true, out var modoVertical)) modoVertical = ModoDistribuicaoVertical.Automatico;
                 var rm = GeradorTracadoMultiPiso.Gerar(cena, new OpcoesMultiPiso { Caixa = caixa, Modo = modoVertical, Af = opcoes });
                 plano = rm.Plano;
+                resultadoMulti = rm;
                 logs.Add($"[Vertical] {(rm.Terreo ? "Casa térrea" : $"{rm.Pavimentos.Count} pavimentos")}; distribuição: {(rm.Terreo ? "Caixa → Barrilete → Coluna → Piso 1" : rm.ModoAdotado.ToString())}; barrilete na cota {rm.CotaBarrileteM:F2} m.");
                 var niveis = Floor3DAndRiserContinuityService.ListarNiveis(doc);
                 nivelPorCota = zFt => Floor3DAndRiserContinuityService.ResolveLevelIdForZ(niveis, zFt, baseLevel.Id);
@@ -783,6 +785,7 @@ namespace BahrHidro.Revit
                 logs.Add("[Motor] O motor novo não gerou trechos; usado o motor anterior.");
                 return null;
             }
+            AnalisePlanoTracado.Executar(plano, resultadoMulti, logs);
             if (supply.HasValue)
                 logs.Add($"[Origem] '{supply.Value.Name}' ({(aguaQuente ? "aquecedor" : "reservatório/hidrômetro")}).");
 
@@ -911,10 +914,25 @@ namespace BahrHidro.Revit
                 if (pendencias.Count > 0)
                     logs.Add($"[Conexões] {pendencias.Count} ponto(s) do traçado ficaram sem joelho/tê. Os ids estão no relatório da operação; verifique as Preferências de Roteamento do tipo de tubo.");
 
-                if (multiPiso) { try { MarcadorCaixaAgua.Remover(doc); } catch (System.Exception exMarc) { RelatorioOperacao.Registrar(exMarc); } }
+                if (multiPiso)
+                {
+                    try
+                    {
+                        MarcadorCaixaAgua.Remover(doc);   // a cruz provisória sai; a caixa 3D fica no ponto escolhido
+                        bool caixaExistente = string.Equals(request.PontoCaixa?.Modo, "Existente", StringComparison.OrdinalIgnoreCase);
+                        if (!caixaExistente && plano.Segmentos.Count > 0 && plano.Segmentos[0].Pontos.Count > 0)
+                        {
+                            var saidaCaixa3D = Pt(plano.Segmentos[0].Pontos[0]);
+                            if (MarcadorCaixaAgua.CriarCaixaNaTransacao(doc, saidaCaixa3D) != null)
+                                logs.Add($"[Caixa d'água] Bloco 3D criado em X={saidaCaixa3D.X * 0.3048:F2} m, Y={saidaCaixa3D.Y * 0.3048:F2} m, saída na cota {saidaCaixa3D.Z * 0.3048:F2} m; o barrilete parte dela.");
+                        }
+                    }
+                    catch (System.Exception exMarc) { RelatorioOperacao.Registrar(exMarc); }
+                }
                 var estado = tx.Commit();
                 if (estado == TransactionStatus.Committed)
                 {
+                    if (tolerante) RelatorioOperacao.RecuperadoPorNovaTentativa();
                     if (tolerante) logs.Add("[Recuperação] O Revit recusou a 1ª tentativa; o traçado foi refeito removendo os tubos curtos demais listados no relatório. Confira esses pontos e ligue-os manualmente.");
                     break;
                 }
@@ -1043,7 +1061,7 @@ namespace BahrHidro.Revit
                 foreach (var pendencia in pendencias) RelatorioOperacao.RegistrarAviso(pendencia.Motivo, pendencia.Id);
                 if (pendencias.Count > 0)
                     logs.Add($"[Conexões] {pendencias.Count} ponto(s) do traçado ficaram sem conexão. Ids no relatório da operação; verifique as Preferências de Roteamento (joelho 45°/tê/Y).");
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             string summary = $"Esgoto 3D (motor Core, NBR 8160): {pontos.Count} ponto(s), {tubos} tubo(s) ({comprimentoM:F2} m), {plano.CaixasSifonadas.Count} caixa(s) sifonada(s) ({caixasColocadas} inserida(s)), " +
@@ -1489,7 +1507,7 @@ namespace BahrHidro.Revit
                     }
                 }
 
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             double totalLengthMeters = Math.Round(UnitUtils.ConvertFromInternalUnits(totalLengthFeet, UnitTypeId.Meters), 2);
@@ -1641,7 +1659,7 @@ namespace BahrHidro.Revit
                     logs.Add($"Coluna de Ventilação {i + 1:D2} (DN 50 mm): subindo de -0,15 m até +{UnitUtils.ConvertFromInternalUnits(topVentZ - baseLevel.Elevation, UnitTypeId.Meters):F2} m.");
                 }
 
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             double totalLengthMeters = Math.Round(UnitUtils.ConvertFromInternalUnits(totalLengthFeet, UnitTypeId.Meters), 2);
@@ -1786,7 +1804,7 @@ namespace BahrHidro.Revit
                     }
                 }
 
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             double totalLengthMeters = Math.Round(UnitUtils.ConvertFromInternalUnits(totalLengthFeet, UnitTypeId.Meters), 2);

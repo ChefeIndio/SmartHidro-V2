@@ -92,7 +92,7 @@ namespace BahrHidro.Revit
                     catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
                 }
 
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             string msg = taggedCount > 0
@@ -200,7 +200,7 @@ namespace BahrHidro.Revit
                     catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
                 }
 
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             if (firstCreatedView != null)
@@ -369,7 +369,7 @@ namespace BahrHidro.Revit
                     }
                 }
 
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             if (firstElevation != null)
@@ -434,7 +434,7 @@ namespace BahrHidro.Revit
                     }
                     catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
                 }
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             string summary = $"Limpeza Concluída: {deletedCount} elemento(s) da rede ({disciplineMode}) removido(s) com segurança.";

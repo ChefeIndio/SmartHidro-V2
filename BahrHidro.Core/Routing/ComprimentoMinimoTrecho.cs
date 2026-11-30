@@ -11,6 +11,8 @@ namespace BahrHidro.Core.Routing
     public static class ComprimentoMinimoTrecho
     {
         public const double MinimoM = 0.15;
+        /// <summary>Perna junto ao conector do aparelho: só há joelho de um lado, então 0,10 m basta.</summary>
+        public const double MinimoPontaAparelhoM = 0.10;
 
         public static double Comprimento(Ponto3 a, Ponto3 b)
             => Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y) + (b.Z - a.Z) * (b.Z - a.Z));
@@ -21,6 +23,14 @@ namespace BahrHidro.Core.Routing
             var v = new List<int>();
             for (int i = 0; i + 1 < pontos.Count; i++)
                 if (Comprimento(pontos[i], pontos[i + 1]) < minM - 1e-9) v.Add(i);
+            return v;
+        }
+
+        /// <summary>Como <see cref="Violacoes(IReadOnlyList{Ponto3}, double)"/>, mas a 1ª perna (junto ao conector do aparelho) só precisa de <see cref="MinimoPontaAparelhoM"/>.</summary>
+        public static List<int> ViolacoesComPontaDeAparelho(IReadOnlyList<Ponto3> pontos, bool iniciaNoAparelho, double minM = MinimoM)
+        {
+            var v = Violacoes(pontos, minM);
+            if (iniciaNoAparelho && pontos.Count > 2 && v.Contains(0) && Comprimento(pontos[0], pontos[1]) >= MinimoPontaAparelhoM - 1e-9) v.Remove(0);
             return v;
         }
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 namespace BahrHidro.Core.Routing
 {
@@ -56,6 +57,36 @@ namespace BahrHidro.Core.Routing
                 aviso = "Cota do ramal acima da margem mínima do forro: ajustada para " + (z - cotaPisoM).ToString("F2", PtBr) + " m acima do piso.";
             }
             return z;
+        }
+
+        /// <summary>
+        /// Evita descida/subida curta: a prumada de cada aparelho só pode ter 0 (já está no plano) ou pelo menos <paramref name="minimoM"/>.
+        /// Procura, de 1 em 1 cm, a cota livre mais próxima da pedida (dentro do piso+margem e forro−margem). Sem solução, mantém a cota.
+        /// </summary>
+        public static double AjustarParaPrumadas(double zM, IEnumerable<double> cotasPontosM, double cotaPisoM, double? cotaForroM, out string? aviso,
+            double minimoM = 0.15, double margemM = 0.10, IEnumerable<double>? planosOcupadosM = null, double espacoPlanosM = 0.08, int lado = 0)
+        {
+            aviso = null;
+            var pts = cotasPontosM.ToList();
+            var ocupados = planosOcupadosM?.ToList() ?? new List<double>();
+            bool Livre(double z) => pts.All(h => Math.Abs(h - z) < 1e-6 || Math.Abs(h - z) >= minimoM - 1e-9)
+                                    && ocupados.All(o => Math.Abs(o - z) >= espacoPlanosM - 1e-9);
+            if (Livre(zM)) return zM;
+            double lo = cotaPisoM + margemM, hi = (cotaForroM ?? cotaPisoM + 2.60) - margemM;
+            // candidatas: a cota exata de cada ponto (esse aparelho fica sem prumada) e uma varredura de 1 em 1 cm
+            var candidatas = pts.Where(h => h >= lo - 1e-9 && h <= hi + 1e-9).Select(h => h)
+                .Concat(Enumerable.Range(1, 300).SelectMany(k => new[] { zM + k * 0.01, zM - k * 0.01 }).Where(z => z >= lo - 1e-9 && z <= hi + 1e-9))
+                .Where(z => lado == 0 || (lado > 0 ? z >= zM - 1e-9 : z <= zM + 1e-9))
+                .OrderBy(z => Math.Abs(z - zM)).ToList();
+            foreach (double z in candidatas)
+                if (Livre(z))
+                {
+                    aviso = "Cota do ramal ajustada de " + (zM - cotaPisoM).ToString("F2", PtBr) + " m para " + (z - cotaPisoM).ToString("F2", PtBr) +
+                            " m acima do piso: evita descida/subida menor que " + minimoM.ToString("F2", PtBr) + " m (o Revit não monta joelhos nesse vão).";
+                    return z;
+                }
+            aviso = "Não foi possível afastar o plano do ramal ≥ " + minimoM.ToString("F2", PtBr) + " m de todos os pontos; confira as descidas curtas.";
+            return zM;
         }
 
         /// <summary>Descida/subida vertical reta (X,Y constantes). Vazia quando já está na cota.</summary>

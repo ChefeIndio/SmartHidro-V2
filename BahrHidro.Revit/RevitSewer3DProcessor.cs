@@ -305,7 +305,7 @@ namespace BahrHidro.Revit
                         }
                     }
                 }
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             string resumoCaimento = AplicarCaimentoPlanejado(doc, nodesById);
@@ -536,7 +536,7 @@ namespace BahrHidro.Revit
                     }
                 }
 
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             var res = new VerticalRiserSchematicResult(

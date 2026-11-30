@@ -57,7 +57,7 @@ namespace BahrHidro.Revit
             var regra = new RoutingPreferenceRule(fs.Id, $"SmartHidro - {fs.FamilyName}");
             regra.AddCriterion(PrimarySizeCriterion.All());
             rpm.AddRule(RoutingPreferenceRuleGroupType.Elbows, regra, 0);
-            tx.Commit();
+            tx.ConfirmarOuFalhar();
             return $"'{fs.FamilyName} : {fs.Name}' é agora o joelho preferencial do tipo de tubo '{pt.Name}'.";
         }
 

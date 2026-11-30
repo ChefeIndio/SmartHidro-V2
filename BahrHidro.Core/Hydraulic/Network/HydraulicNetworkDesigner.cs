@@ -22,6 +22,12 @@ namespace BahrHidro.Core.Hydraulic.Network
         /// </summary>
         public IReadOnlyDictionary<Guid, double> PressaoMinimaPorNo { get; init; } = new Dictionary<Guid, double>();
 
+        /// <summary>Método da perda distribuída. Padrão: Darcy-Weisbach com rugosidade por material; alternativa: Fair-Whipple-Hsiao.</summary>
+        public MetodoPerdaCarga MetodoPerda { get; init; } = MetodoPerdaCarga.DarcyWeisbach;
+
+        /// <summary>Material usado pelas constantes do método Fair-Whipple-Hsiao.</summary>
+        public MaterialFwh MaterialFwh { get; init; } = MaterialFwh.Plastico;
+
         /// <summary>Limite de iterações do aumento de bitolas.</summary>
         public int IteracoesMaximas { get; init; } = 200;
     }
@@ -76,11 +82,11 @@ namespace BahrHidro.Core.Hydraulic.Network
             var aumentos = new List<AlteracaoBitola>();
 
             // 1) Dimensionamento inicial por velocidade, fixando os diâmetros escolhidos
-            var inicial = HydraulicNetworkSolver.Solve(rede, viscosidadeCinematicaM2s, bitolas, criterios.VelocidadeMaximaMs);
+            var inicial = HydraulicNetworkSolver.Solve(rede, viscosidadeCinematicaM2s, bitolas, criterios.VelocidadeMaximaMs, criterios.MetodoPerda, criterios.MaterialFwh);
             var trabalho = Clonar(rede, inicial.Segments.ToDictionary(s => s.SegmentId, s => s.SelectedDiameterMm));
             var manuais = new HashSet<Guid>(rede.Segments.Where(s => s.InternalDiameterMm.HasValue).Select(s => s.Id));
 
-            NetworkCalculationResult resultado = HydraulicNetworkSolver.Solve(trabalho, viscosidadeCinematicaM2s, bitolas, criterios.VelocidadeMaximaMs);
+            NetworkCalculationResult resultado = HydraulicNetworkSolver.Solve(trabalho, viscosidadeCinematicaM2s, bitolas, criterios.VelocidadeMaximaMs, criterios.MetodoPerda, criterios.MaterialFwh);
             int iter = 0;
             bool semSaida = false;
 
@@ -120,7 +126,7 @@ namespace BahrHidro.Core.Hydraulic.Network
                     $"Ponto '{critico.No.NodeName}' com {critico.No.AvailablePressureMca:F2} m.c.a. (mín. {PressaoMinima(critico.No.NodeId, criterios):F2})"));
 
                 trabalho.UpdateSegment(ComDiametro(candidato, nova));
-                resultado = HydraulicNetworkSolver.Solve(trabalho, viscosidadeCinematicaM2s, bitolas, criterios.VelocidadeMaximaMs);
+                resultado = HydraulicNetworkSolver.Solve(trabalho, viscosidadeCinematicaM2s, bitolas, criterios.VelocidadeMaximaMs, criterios.MetodoPerda, criterios.MaterialFwh);
                 iter++;
             }
 

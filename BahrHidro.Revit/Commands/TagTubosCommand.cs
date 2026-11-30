@@ -82,7 +82,7 @@ namespace BahrHidro.Revit.Commands
                         catch { continue; }
                     }
                 }
-                t.Commit();
+                t.ConfirmarOuFalhar();
                 TaskDialog.Show("Smart Hidro", $"{tagCount} identificadores inseridos com afastamento automático.");
             }
             return Result.Succeeded;

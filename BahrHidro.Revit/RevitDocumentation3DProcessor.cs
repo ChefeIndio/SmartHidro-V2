@@ -244,7 +244,7 @@ namespace BahrHidro.Revit
                     activeTargetId = sheet.Id;
                 }
 
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
 
                 string summary = $"Concluído sem travamentos: {createdIso2DViews.Count} isométrico(s) 2D (30°), " +
                                  $"{createdIso3DViews.Count} isométrico(s) 3D, {createdSchedules.Count} tabela(s) nativa(s)" +

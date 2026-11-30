@@ -132,7 +132,7 @@ namespace BahrHidro.Revit
                         view.SetElementOverrides(p.Id, clashingPipeIds.Contains(p.Id) ? ogsClash : ogsNormal);
                     }
                 }
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             string summary = clashes.Count == 0
@@ -252,7 +252,7 @@ namespace BahrHidro.Revit
                     }
                 }
 
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
 
                 string summary = $"Mapa Visual 3D gerado na vista 'Smart Hidro - Diagnóstico Hidráulico 3D': " +
                                  $"{okCount} trechos conformes (Verde), {velWarnCount} com velocidade > 3,0 m/s (Amarelo) e {pressCritCount} com pressão crítica/VRP (Vermelho).";
@@ -396,7 +396,7 @@ namespace BahrHidro.Revit
                     }
                 }
 
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
 
             return createdPipes;

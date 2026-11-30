@@ -65,6 +65,7 @@ namespace BahrHidro.Core.Routing
             public double SX, SY;
             public List<AparelhoCena> Outros = new();
             public List<AparelhoCena> Vds = new();
+            public List<double> PlanosVd = new();
             public int Total => Outros.Count + Vds.Count;
         }
 
@@ -185,10 +186,24 @@ namespace BahrHidro.Core.Routing
             // saída da caixa: registro geral antes da distribuição
             var alvo0 = paradas.OrderBy(q => Dist(caixa.X, caixa.Y, q.X, q.Y)).First();
             var (dx, dy) = EixoDominante(alvo0.X - caixa.X, alvo0.Y - caixa.Y);
+            // saída da caixa (0,50 m, menor se a 1ª coluna estiver perto): termina sempre ≥ 0,15 m antes da coluna, para caber o joelho.
+            // A 1ª coluna fica à frente da saída (≥ 0,30 m) e alinhada ao barrilete (desvio lateral zero ou ≥ 0,15 m).
+            double saidaM = op.SaidaCaixaM;
+            if (alvo0.Vd == null)
+            {
+                var piso0 = alvo0.Pisos[0];
+                var (ax, ay, ok) = GeradorTracadoAguaFria.AncorarNoTronco(cena with { Aparelhos = piso0.Outros, CotaPisoM = piso0.Cota }, op.Af, alvo0.X, alvo0.Y,
+                    (x, y) => AceitaParada(x, y, caixa.X, caixa.Y, dx, dy, 0.30));
+                if (ok) { alvo0.X = ax; alvo0.Y = ay; }
+                double along0 = (alvo0.X - caixa.X) * dx + (alvo0.Y - caixa.Y) * dy;
+                if (along0 < 0.20) alertas.Add("A coluna ficou a menos de 0,20 m da saída da caixa d'água: o barrilete tem trechos curtos nesse ponto. Se o Revit recusar, afaste a caixa ou a coluna.");
+                // a coluna fica sobre a linha do tronco; a saída da caixa encurta para sobrar ao menos ~0,15 m até a coluna
+                saidaM = Math.Max(0.05, Math.Min(op.SaidaCaixaM, Math.Max(along0 - ComprimentoMinimoTrecho.MinimoM, along0 / 2)));
+            }
             var c = new Ponto3(caixa.X, caixa.Y, zb);
-            var h0 = new Ponto3(caixa.X + dx * op.SaidaCaixaM, caixa.Y + dy * op.SaidaCaixaM, zb);
+            var h0 = new Ponto3(caixa.X + dx * saidaM, caixa.Y + dy * saidaM, zb);
             segs.Add(new SegmentoTracado("Barrilete - saída da caixa d'água", op.Af.Sistema, op.DiametroBarrileteMm, 0, new[] { c, h0 }));
-            regs.Add(new RegistroPlano("Registro de gaveta geral - saída da caixa d'água", "gaveta", new Ponto3(caixa.X + dx * op.SaidaCaixaM / 2, caixa.Y + dy * op.SaidaCaixaM / 2, zb)));
+            regs.Add(new RegistroPlano("Registro de gaveta geral - saída da caixa d'água", "gaveta", new Ponto3(caixa.X + dx * saidaM / 2, caixa.Y + dy * saidaM / 2, zb)));
 
             // paradas em ordem de proximidade ao longo do barrilete (cadeia): cada uma com sua coluna
             var ordem = paradas.OrderBy(q => Math.Abs(q.X - h0.X) + Math.Abs(q.Y - h0.Y)).ThenBy(q => q.Vd == null ? 0 : 1).ToList();
@@ -197,6 +212,15 @@ namespace BahrHidro.Core.Routing
             for (int i = 0; i < ordem.Count; i++)
             {
                 var q = ordem[i];
+                if (q.Vd == null && i > 0)
+                {
+                    // desvio lateral menor que 0,15 m entre duas paradas vira "jogo" curto, e parada logo à frente não comporta o joelho:
+                    // reposiciona a coluna sobre a linha do tronco, em ponto que o barrilete alcança sem perna curta
+                    var pisoQ = q.Pisos[0];
+                    var (ax, ay, ok) = GeradorTracadoAguaFria.AncorarNoTronco(cena with { Aparelhos = pisoQ.Outros, CotaPisoM = pisoQ.Cota }, op.Af, q.X, q.Y,
+                        (x, y) => AceitaParada(x, y, atual.X, atual.Y, dirX, dirY, ComprimentoMinimoTrecho.MinimoM));
+                    if (ok) { q.X = ax; q.Y = ay; }
+                }
                 var destino = new Ponto3(q.X, q.Y, zb);
                 var hop = Limpar(HopRetoNasParadas(atual, destino, dirX, dirY));
                 if (hop.Count >= 2)
@@ -226,7 +250,7 @@ namespace BahrHidro.Core.Routing
             {
                 var pts = ComprimentoMinimoTrecho.Garantir(s.Pontos);
                 if (pts.Count < 2) continue;
-                int curtas = ComprimentoMinimoTrecho.Violacoes(pts).Count;
+                int curtas = ComprimentoMinimoTrecho.ViolacoesComPontaDeAparelho(pts, s.AparelhoId != null).Count;
                 if (curtas > 0) alertas.Add($"'{s.Rotulo}': {curtas} perna(s) < 0,15 m que não puderam ser alongadas sem mover as pontas.");
                 finais.Add(s with { Pontos = pts });
             }
@@ -260,7 +284,7 @@ namespace BahrHidro.Core.Routing
                 var (ex, ey) = EixoDominante(Media(p.Outros, a => a.X) - q.X, Media(p.Outros, a => a.Y) - q.Y);
                 var origem = new OrigemCena($"Coluna {p.Nome}", q.X, q.Y, p.Ramal, ex, ey);
                 var cenaPiso = cena with { Aparelhos = p.Outros, CotaPisoM = p.Cota, Origem = origem };
-                var plano = GeradorTracadoAguaFria.Gerar(cenaPiso, op.Af);
+                var plano = GeradorTracadoAguaFria.Gerar(cenaPiso, ComPlanoFixo(op.Af, p.Ramal, 0.0));
                 foreach (var s in plano.Segmentos) segs.Add(s with { Rotulo = $"{p.Nome} - {s.Rotulo}" });
                 tes.AddRange(plano.PontosDeTe);
                 regs.AddRange(plano.Registros);
@@ -291,7 +315,10 @@ namespace BahrHidro.Core.Routing
                 alertas.Add($"'{vd.Nome}' está a menos de 0,60 m do eixo da coluna: descida vertical direta até a válvula de descarga. Confira a ligação ao conector do vaso.");
                 return;
             }
-            double zRamal = p.Ramal + op.Af.DegrauCotaColunaM; // mesmo plano que o gerador usa para a descarga exclusiva
+            int ladoVd = vd.CotaPontoM < p.Ramal ? -1 : 1;        // a prumada da descarga não atravessa o plano do tronco do pavimento
+            double zRamal = PlanoCotas.AjustarParaPrumadas(p.Ramal + ladoVd * op.Af.DegrauCotaColunaM * (1 + p.PlanosVd.Count), new[] { vd.CotaPontoM }, p.Cota, cena.CotaForroM, out _,
+                op.Af.PernaMinimaInternaM, planosOcupadosM: p.PlanosVd.Append(p.Ramal), lado: ladoVd);
+            p.PlanosVd.Add(zRamal);
             var fundo = new Ponto3(q.X, q.Y, zRamal);
             segs.Add(new SegmentoTracado($"Descarga exclusiva - coluna {vd.Nome} ({p.Nome})", op.Af.Sistema, dn, 0, new[] { new Ponto3(q.X, q.Y, zb), fundo }, vd.Id));
             regs.Add(new RegistroPlano($"Registro de gaveta exclusivo - {vd.Nome}", "gaveta",
@@ -309,7 +336,8 @@ namespace BahrHidro.Core.Routing
                 FolgaObstaculoM = op.Af.FolgaObstaculoM, AlcanceParedeM = op.Af.AlcanceParedeM, ParedePorAparelho = op.Af.ParedePorAparelho,
                 DiametroValvulaDescargaMm = op.Af.DiametroValvulaDescargaMm,
                 AfastamentoColunasM = 0.0,                       // a coluna já está no afastamento certo
-                DegrauCotaColunaM = op.Af.DegrauCotaColunaM
+                DegrauCotaColunaM = op.Af.DegrauCotaColunaM,
+                CotaPlanoFixaM = zRamal, PernaMinimaPontaM = op.Af.PernaMinimaPontaM, PernaMinimaInternaM = op.Af.PernaMinimaInternaM
             };
             var plano = GeradorTracadoAguaFria.Gerar(cena with { Aparelhos = new[] { vd }, CotaPisoM = p.Cota, Origem = origem }, opVd);
             foreach (var s in plano.Segmentos)
@@ -328,6 +356,28 @@ namespace BahrHidro.Core.Routing
             return saida >= minimo ? saida : Math.Max(padraoM, minimo);
         }
 
+        /// <summary>
+        /// Ponto aceito para uma coluna em relação ao barrilete que chega de (ox, oy) no sentido (dx, dy): sem desvio lateral entre 0 e 0,15 m e,
+        /// quando alinhado, com pelo menos <paramref name="alongMinM"/> à frente (o tubo precisa de espaço para o joelho/tê).
+        /// </summary>
+        private static bool AceitaParada(double x, double y, double ox, double oy, double dx, double dy, double alongMinM)
+        {
+            double along = (x - ox) * dx + (y - oy) * dy, lat = -(x - ox) * dy + (y - oy) * dx;
+            const double min = 0.10;                 // desvio lateral mínimo do barrilete (a linha do tronco é fixa; não dá para exigir 0,15 m sempre)
+            if (Math.Abs(lat) < 1e-6) return along >= alongMinM - 1e-9;
+            return Math.Abs(lat) >= min - 1e-9 && along >= alongMinM - 1e-9;
+        }
+
+        private static OpcoesTracadoAF ComPlanoFixo(OpcoesTracadoAF o, double z, double saidaM) => new()
+        {
+            Cotas = o.Cotas, Roteamento = o.Roteamento, Sistema = o.Sistema, DiametroMm = o.DiametroMm, OffsetLateralM = o.OffsetLateralM,
+            OffsetCotaM = o.OffsetCotaM, DistanciaSaidaOrigemM = saidaM, EspacamentoMinimoPrumadasM = o.EspacamentoMinimoPrumadasM,
+            ToleranciaMesmaParedeM = o.ToleranciaMesmaParedeM, AlinhamentoM = o.AlinhamentoM, LarguraMaximaUM = o.LarguraMaximaUM,
+            FolgaObstaculoM = o.FolgaObstaculoM, AlcanceParedeM = o.AlcanceParedeM, ParedePorAparelho = o.ParedePorAparelho,
+            DiametroValvulaDescargaMm = o.DiametroValvulaDescargaMm, AfastamentoColunasM = o.AfastamentoColunasM, DegrauCotaColunaM = o.DegrauCotaColunaM,
+            CotaPlanoFixaM = z, PernaMinimaPontaM = o.PernaMinimaPontaM, PernaMinimaInternaM = o.PernaMinimaInternaM
+        };
+
         // ------------------------------------------------------------------ pavimentos e shaft
 
         private static List<Piso> AgruparPisos(CenaHidraulica cena, OpcoesMultiPiso op)
@@ -345,9 +395,17 @@ namespace BahrHidro.Core.Routing
                 double cota = g.Average(a => a.CotaPisoM);
                 var (sx, sy) = Shaft(g, cena.Paredes, cota);
                 var p = new Piso { Cota = cota, SX = sx, SY = sy };
-                p.Ramal = PlanoCotas.CotaRamal(cota, cena.CotaForroM, op.Af.Cotas, out _) + op.Af.OffsetCotaM;
                 foreach (var a in g)
                     if (RegraDescarga.Classificar(a) == TipoDescarga.ValvulaDescarga) p.Vds.Add(a); else p.Outros.Add(a);
+                if (p.Outros.Count > 0)
+                {
+                    // a coluna desce DENTRO da parede, sobre a linha do tronco, afastada das prumadas dos aparelhos
+                    var (ax, ay, ancorado) = GeradorTracadoAguaFria.AncorarNoTronco(cena with { Aparelhos = p.Outros, CotaPisoM = cota }, op.Af, sx, sy);
+                    if (ancorado) { p.SX = ax; p.SY = ay; }
+                }
+                double z0 = PlanoCotas.CotaRamal(cota, cena.CotaForroM, op.Af.Cotas, out _) + op.Af.OffsetCotaM;
+                var alturas = (p.Outros.Count > 0 ? p.Outros : p.Vds).Select(a => a.CotaPontoM);
+                p.Ramal = PlanoCotas.AjustarParaPrumadas(z0, alturas, cota, cena.CotaForroM, out _, op.Af.PernaMinimaInternaM);
                 pisos.Add(p);
             }
             return pisos.OrderByDescending(p => p.Cota).ToList();

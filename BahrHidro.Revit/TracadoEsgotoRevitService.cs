@@ -239,7 +239,7 @@ namespace BahrHidro.Revit
                 tubosCriados++;
             }
 
-            tx.Commit();
+            tx.ConfirmarOuFalhar();
 
             return
                 $"Traçado 3D de Esgoto Sanitário e Ventilação gerado!\n\n" +

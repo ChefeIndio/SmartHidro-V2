@@ -147,7 +147,7 @@ namespace BahrHidro.Revit
                 WriteSanitaryMemorial(doc, report);
 
                 if (ownTransaction && tx != null)
-                    tx.Commit();
+                    tx.ConfirmarOuFalhar();
             }
             catch
             {

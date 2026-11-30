@@ -364,7 +364,7 @@ namespace BahrHidro.Revit
             {
                 tx.Start();
                 acao();
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
         }
 

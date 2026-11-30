@@ -21,7 +21,9 @@ namespace BahrHidro.Core.Hydraulic.Network
             HydraulicNetwork network,
             double kinematicViscosityM2s = 0.000001004,
             IReadOnlyList<PipeDiameterOption>? availableDiameters = null,
-            double maxVelocity = 3.0)
+            double maxVelocity = 3.0,
+            MetodoPerdaCarga metodo = MetodoPerdaCarga.DarcyWeisbach,
+            MaterialFwh materialFwh = MaterialFwh.Plastico)
         {
             ArgumentNullException.ThrowIfNull(network);
             if (network.Nodes.Count == 0 || network.Segments.Count == 0)
@@ -55,7 +57,7 @@ namespace BahrHidro.Core.Hydraulic.Network
                         d = selecionado.InternalDiameterMm;
                     }
 
-                    var segCalc = HydraulicSegmentCalculator.Calculate(flow, segment.LengthMeters, d, segment.AbsoluteRoughnessMm, kinematicViscosityM2s, segment.TotalLossCoefficientK);
+                    var segCalc = HydraulicSegmentCalculator.Calculate(flow, segment.LengthMeters, d, segment.AbsoluteRoughnessMm, kinematicViscosityM2s, segment.TotalLossCoefficientK, metodo, materialFwh);
                     headLoss = segCalc.TotalHeadLossMeters;
                     velocity = segCalc.VelocityMetersPerSecond;
                     reynolds = segCalc.ReynoldsNumber;

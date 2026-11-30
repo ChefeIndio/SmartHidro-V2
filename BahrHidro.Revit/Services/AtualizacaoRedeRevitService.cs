@@ -117,7 +117,7 @@ namespace BahrHidro.Revit.Services
                 // ---- Etapa 4: tags e anotações das vistas isométricas já criadas
                 tagsNovas = AtualizarTagsDasVistas(doc, avisos);
 
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
             catch
             {

@@ -50,7 +50,7 @@ HwIDAQAB
                 using var subKey = baseKey.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
                 machineGuid = subKey?.GetValue("MachineGuid")?.ToString() ?? "";
             }
-            catch { }
+            catch (Exception exLog) { BahrHidro.Core.Diagnostics.LogLocal.Registrar(exLog, "LicenseService.cs:53"); }
 
             string raw = $"{Environment.MachineName}|{Environment.UserDomainName}|{Environment.ProcessorCount}|{machineGuid}";
             byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(raw));

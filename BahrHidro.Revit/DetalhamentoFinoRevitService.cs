@@ -79,7 +79,7 @@ namespace BahrHidro.Revit
             if (activeView is View3D vista3d && !vista3d.IsTemplate)
             {
                 var r3d = IsometricoExecutivoService.RefinarVistaIsometricaDetalhado(doc, vista3d, null);
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
                 return $"Isométrico executivo: vista {(r3d.Travada ? "travada" : "não travada")} (quadrante {r3d.Quadrante}), {r3d.TagsInseridas} tag(s), {r3d.CotasInseridas} cota(s) de elevação." +
                        (string.IsNullOrEmpty(r3d.Aviso) ? string.Empty : $" Aviso: {r3d.Aviso}");
             }
@@ -406,7 +406,7 @@ namespace BahrHidro.Revit
                 }
             }
 
-            tx.Commit();
+            tx.ConfirmarOuFalhar();
 
             return
                 $"Acabamento Executivo ABNT concluído na vista '{activeView.Name}':\n" +

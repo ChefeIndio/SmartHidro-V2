@@ -290,11 +290,11 @@ namespace BahrHidro.Core.Reporting
             bodyElements.Add(BuildKeyValueTable("Equações e Critérios Normativos de Dimensionamento", new List<(string, string)>
             {
                 ("Vazão Provável (ABNT NBR 5626)", "Q = 0,30 × √(ΣP)  [L/s], onde ΣP representa o somatório dos pesos relativos das peças de utilização alimentadas pelo trecho."),
-                ("Perda de Carga Distribuída (Fair-Whipple-Hsiao)", "Plásticos (PVC/CPVC/PPR): J = 8,69 × 10⁶ × Q^1,75 × D^-4,75  [m.c.a./m]. Perdas localizadas convertidas em comprimentos equivalentes de conexões conforme tabela normativa."),
+                ("Perda de Carga Distribuída (Darcy-Weisbach)", "ΔH = f × (L/D) × V²/2g [m.c.a.], com f de Swamee-Jain (turbulento), 64/Re (laminar) e interpolação na transição; D = diâmetro INTERNO do tubo escolhido. Perdas localizadas: ΔH = ΣK × V²/2g, com K de cada peça contada no modelo (joelho 1,2; tê 0,9 direto / 1,3 lateral; registro de gaveta 0,2; etc.)."),
                 ("Limites de Velocidade e Pressão (NBR 5626)", "Velocidade máxima admitida: V ≤ 3,00 m/s (recomendado ≤ 2,00 m/s para controle acústico). Pressão estática máxima: ≤ 40,0 m.c.a. Pressão dinâmica mínima: ≥ 1,00 m.c.a. nos pontos gerais e ≥ 2,00 m.c.a. em chuveiros/aquecedores."),
                 ("Dimensionamento de Recalque (Bresse & Hazen-Williams)", "D_rec = k × √Q_rec (k entre 0,90 e 1,30); D_suc adotado um diâmetro comercial imediatamente superior ao de recalque. Perda de carga pela equação de Hazen-Williams (C = 140 a 150)."),
                 ("Esgoto Sanitário (ABNT NBR 8160)", "Dimensionamento por Unidades Hunter de Contribuição (UHC). Declividade mínima: i = 2,0% para DN ≤ 75 mm e i = 1,0% para DN ≥ 100 mm. Fecho hídrico mínimo de desconectores: 50 mm."),
-                ("Tratamento Individual (NBR 7229 / NBR 13969)", "Tanque Séptico: V = 1000 + N × (C × Td + K × Lf) [Litros]. Filtro Anaeróbio: Vu = 1,6 × N × C × Td [Litros, mín. 1000 L]. Sumidouro: A_inf = (N × C) / Ci [m²]."),
+                ("Tratamento Individual (NBR 17076:2024; modo legado NBR 7229 / NBR 13969)", "A NBR 17076:2024 substituiu a NBR 7229:1993 e a NBR 13969:1997; as fórmulas abaixo são as do modo legado, ainda exigido por alguns órgãos licenciadores (confira o órgão local). Tanque Séptico: V = 1000 + N × (C × Td + K × Lf) [Litros]. Filtro Anaeróbio: Vu = 1,6 × N × C × Td [Litros, mín. 1000 L]. Sumidouro: A_inf = (N × C) / Ci [m²]."),
                 ("Drenagem Pluvial (ABNT NBR 10844)", "Vazão de projeto: Q = (I × A) / 60  [L/min], com período de retorno T = 5 anos para coberturas e chuva crítica de 5 minutos. Capacidade de escoamento pela fórmula de Manning-Strickler.")
             }));
 

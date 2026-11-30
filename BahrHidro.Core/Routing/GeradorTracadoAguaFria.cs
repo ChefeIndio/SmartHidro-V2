@@ -32,6 +32,12 @@ namespace BahrHidro.Core.Routing
         public double AfastamentoColunasM { get; init; } = 0.12;
         /// <summary>Degrau de cota entre o plano do tronco e o de cada coluna exclusiva (m), para não cruzar no mesmo nível.</summary>
         public double DegrauCotaColunaM { get; init; } = 0.12;
+        /// <summary>Cota fixa do plano do ramal (m). Usada pelo traçado multi-pavimento, que já decidiu o plano junto com a coluna.</summary>
+        public double? CotaPlanoFixaM { get; init; }
+        /// <summary>Menor perna (m) entre o conector do aparelho e a primeira conexão: um tubo mais curto não comporta joelho.</summary>
+        public double PernaMinimaPontaM { get; init; } = 0.10;
+        /// <summary>Menor perna (m) entre duas conexões.</summary>
+        public double PernaMinimaInternaM { get; init; } = ComprimentoMinimoTrecho.MinimoM;
     }
 
     /// <summary>
@@ -75,9 +81,14 @@ namespace BahrHidro.Core.Routing
             var registros = new List<RegistroPlano>();
 
             var outros = cena.Aparelhos.Where(a => RegraDescarga.Classificar(a) != TipoDescarga.ValvulaDescarga).ToList();
+            // planos de cota distintos: o do tronco (ajustado às descidas) e um por coluna exclusiva, com degrau entre eles
+            double zTronco = op.CotaPlanoFixaM ?? PlanoCotas.CotaRamal(cena.CotaPisoM, cena.CotaForroM, op.Cotas, out _) + op.OffsetCotaM;
+            if (op.CotaPlanoFixaM == null && outros.Count > 0)
+                zTronco = PlanoCotas.AjustarParaPrumadas(zTronco, outros.Select(a => a.CotaPontoM), cena.CotaPisoM, cena.CotaForroM, out _, op.PernaMinimaInternaM);
+            var planosUsados = outros.Count > 0 ? new List<double> { zTronco } : new List<double>();
             if (outros.Count > 0)
             {
-                var principal = GerarArvore(cena with { Aparelhos = outros }, op);
+                var principal = GerarArvore(cena with { Aparelhos = outros }, ComPlano(op, zTronco));
                 segmentos.AddRange(principal.Segmentos); alertas.AddRange(principal.Alertas); tes.AddRange(principal.PontosDeTe);
                 registros.AddRange(principal.Registros);
             }
@@ -90,20 +101,21 @@ namespace BahrHidro.Core.Routing
                 {
                     double l = Math.Sqrt(o.DirX * o.DirX + o.DirY * o.DirY);
                     double dx = l < 0.05 ? 1 : o.DirX / l, dy = l < 0.05 ? 0 : o.DirY / l;
-                    double lado = op.AfastamentoColunasM * (k + 1) * (k % 2 == 0 ? 1 : -1);
+                    // as colunas ficam todas do lado oposto aos aparelhos: o trecho de cada uma corre rente ao do tronco sem cruzar a descida das outras
+                    double lat = outros.Concat(vds).Average(a => (a.X - o.X) * -dy + (a.Y - o.Y) * dx);
+                    double lado = op.AfastamentoColunasM * (k + 1) * (lat > 0 ? -1 : 1);
                     origem = o with { X = o.X - dy * lado, Y = o.Y + dx * lado };
                 }
-                var opVd = new OpcoesTracadoAF
-                {
-                    Cotas = op.Cotas, Roteamento = op.Roteamento, Sistema = op.Sistema,
-                    DiametroMm = Math.Max(op.DiametroMm, op.DiametroValvulaDescargaMm),
-                    OffsetLateralM = op.OffsetLateralM, OffsetCotaM = op.OffsetCotaM + op.DegrauCotaColunaM * (k + 1),
-                    DistanciaSaidaOrigemM = op.DistanciaSaidaOrigemM, EspacamentoMinimoPrumadasM = op.EspacamentoMinimoPrumadasM,
-                    ToleranciaMesmaParedeM = op.ToleranciaMesmaParedeM, AlinhamentoM = op.AlinhamentoM, LarguraMaximaUM = op.LarguraMaximaUM,
-                    FolgaObstaculoM = op.FolgaObstaculoM, AlcanceParedeM = op.AlcanceParedeM,
-                    ParedePorAparelho = op.ParedePorAparelho, DiametroValvulaDescargaMm = op.DiametroValvulaDescargaMm,
-                    AfastamentoColunasM = op.AfastamentoColunasM, DegrauCotaColunaM = op.DegrauCotaColunaM
-                };
+                // só VDs com plano fixo (chamada do multi-pavimento): o plano informado já é o da 1ª coluna exclusiva
+                int degraus = outros.Count == 0 && op.CotaPlanoFixaM != null ? k : k + 1;
+                // a prumada da descarga não pode atravessar o plano do tronco: o plano dela fica do mesmo lado do conector do vaso
+                int ladoZ = vd.CotaPontoM < zTronco ? -1 : 1;
+                double zVd = PlanoCotas.AjustarParaPrumadas(zTronco + ladoZ * op.DegrauCotaColunaM * degraus, new[] { vd.CotaPontoM }, cena.CotaPisoM, cena.CotaForroM, out _,
+                    op.PernaMinimaInternaM, planosOcupadosM: planosUsados, lado: degraus == 0 ? 0 : ladoZ);
+                planosUsados.Add(zVd);
+                // o pé do ponto desta descarga (cota do conector) também não pode ser plano de outra coluna: o trecho horizontal passaria por ele
+                planosUsados.Add(vd.CotaPontoM);
+                var opVd = ComPlano(op, zVd, diametroMm: Math.Max(op.DiametroMm, op.DiametroValvulaDescargaMm));
                 var sub = GerarArvore(cena with { Aparelhos = new[] { vd }, Origem = origem }, opVd);
 
                 foreach (var s in sub.Segmentos)
@@ -124,6 +136,16 @@ namespace BahrHidro.Core.Routing
             return new PlanoDeTracado(segmentos, alertas, tes, null, registros);
         }
 
+        private static OpcoesTracadoAF ComPlano(OpcoesTracadoAF o, double z, double? diametroMm = null) => new()
+        {
+            Cotas = o.Cotas, Roteamento = o.Roteamento, Sistema = o.Sistema, DiametroMm = diametroMm ?? o.DiametroMm,
+            OffsetLateralM = o.OffsetLateralM, OffsetCotaM = o.OffsetCotaM, DistanciaSaidaOrigemM = o.DistanciaSaidaOrigemM,
+            EspacamentoMinimoPrumadasM = o.EspacamentoMinimoPrumadasM, ToleranciaMesmaParedeM = o.ToleranciaMesmaParedeM, AlinhamentoM = o.AlinhamentoM,
+            LarguraMaximaUM = o.LarguraMaximaUM, FolgaObstaculoM = o.FolgaObstaculoM, AlcanceParedeM = o.AlcanceParedeM, ParedePorAparelho = o.ParedePorAparelho,
+            DiametroValvulaDescargaMm = o.DiametroValvulaDescargaMm, AfastamentoColunasM = o.AfastamentoColunasM, DegrauCotaColunaM = o.DegrauCotaColunaM,
+            CotaPlanoFixaM = z, PernaMinimaPontaM = o.PernaMinimaPontaM, PernaMinimaInternaM = o.PernaMinimaInternaM
+        };
+
         /// <summary>Primeiro trecho horizontal com 0,30 m ou mais: o registro vai a 25% dele (mínimo 0,10 m do início).</summary>
         private static Ponto3? PontoDoRegistro(IReadOnlyList<SegmentoTracado> segs)
         {
@@ -140,7 +162,8 @@ namespace BahrHidro.Core.Routing
             return null;
         }
 
-        private static PlanoDeTracado GerarArvore(CenaHidraulica cena, OpcoesTracadoAF op)
+        /// <summary>Etapas 1 e 2 do traçado: projeta cada aparelho na parede, acha o quadro ortogonal do prédio e alinha as prumadas.</summary>
+        private static (List<string> Alertas, double Theta, List<Term> Termos) Preparar(CenaHidraulica cena, OpcoesTracadoAF op)
         {
             var alertas = new List<string>();
 
@@ -183,11 +206,77 @@ namespace BahrHidro.Core.Routing
                 return new Term { A = t.A, Proj = l, Base = l, NU = nu, NV = nv, AlongU = alongU, Sinal = (alongU ? nv : nu) < 0 ? -1 : 1, SemParede = t.Sem };
             }).ToList();
 
-            AlinharPrumadas(termos, op);
+            AlinharPrumadas(termos, op, theta);
+            return (alertas, theta, termos);
+        }
+
+        /// <summary>
+        /// Leva um ponto desejado (ex.: pé da coluna do pavimento) para cima da linha de tronco da parede mais próxima, a pelo menos
+        /// <see cref="OpcoesTracadoAF.PernaMinimaInternaM"/> de qualquer prumada dessa linha. Assim a coluna desce dentro da parede, sobre o tronco,
+        /// e nunca sobre um aparelho nem em cima do tubo dele.
+        /// </summary>
+        public static (double X, double Y, bool Ancorado) AncorarNoTronco(CenaHidraulica cena, OpcoesTracadoAF op, double x, double y,
+            Func<double, double, bool>? aceita = null)
+        {
+            ArgumentNullException.ThrowIfNull(cena);
+            if (cena.Aparelhos.Count == 0) return (x, y, false);
+            op ??= new OpcoesTracadoAF();
+            var (_, theta, termos) = Preparar(cena, op);
+            var comParede = termos.Where(t => !t.SemParede).ToList();
+            if (comParede.Count == 0) return (x, y, false);
+            var loc = QuadroOrtogonal.ParaLocal(x, y, theta);
+            double Perp(Ponto2 p, bool alongU) => alongU ? p.V : p.U;
+            double Along(Ponto2 p, bool alongU) => alongU ? p.U : p.V;
+
+            var ref0 = comParede.OrderBy(t => Math.Abs(Perp(loc, t.AlongU) - Perp(t.Base, t.AlongU)))
+                .ThenBy(t => Math.Abs(Along(loc, t.AlongU) - Along(t.Base, t.AlongU))).ThenBy(t => t.A.Id, StringComparer.Ordinal).First();
+            bool alongU = ref0.AlongU;
+            double linha = Perp(ref0.Base, alongU);
+            // toda prumada (de qualquer parede) pode chegar ao tronco por uma reta perpendicular a ele: a coluna fica longe de todas
+            var bases = termos.Select(t => Along(t.Base, alongU)).Distinct().ToList();
+            double c0 = Along(loc, alongU), gap = Math.Max(op.EspacamentoMinimoPrumadasM, op.PernaMinimaInternaM);
+
+            (double X, double Y) Mundo(double c)
+            {
+                var local = alongU ? new Ponto2(c, linha) : new Ponto2(linha, c);
+                return QuadroOrtogonal.ParaMundo(local.U, local.V, theta);
+            }
+            bool LivreDePrumadas(double c) => bases.All(b => Math.Abs(c - b) >= gap - 1e-9);
+            bool Ok(double c) { if (!LivreDePrumadas(c)) return false; if (aceita == null) return true; var w = Mundo(c); return aceita(w.X, w.Y); }
+
+            var candidatas = new List<double> { c0 };
+            foreach (double b in bases) { candidatas.Add(b + gap); candidatas.Add(b - gap); }
+            if (aceita != null)
+            {
+                // pontos onde um desvio lateral qualquer vira exatamente zero (a linha do barrilete cruza a do tronco)
+                for (int k = 1; k <= 400; k++) { candidatas.Add(c0 + k * 0.01); candidatas.Add(c0 - k * 0.01); }
+            }
+            foreach (double c in candidatas.OrderBy(c => Math.Abs(c - c0)))
+                if (Ok(c)) { var w = Mundo(c); return (w.X, w.Y, true); }
+
+            // sem solução com a regra do barrilete: a distância às prumadas vale mais (ponto entre duas prumadas gera tubo sobreposto)
+            var livres = new List<double> { c0 };
+            foreach (double b in bases) { livres.Add(b + gap); livres.Add(b - gap); }
+            foreach (double c in livres.OrderBy(c => Math.Abs(c - c0)))
+                if (LivreDePrumadas(c)) { var w2 = Mundo(c); return (w2.X, w2.Y, true); }
+            var wm = Mundo(c0);
+            return (wm.X, wm.Y, true);
+        }
+
+        private static PlanoDeTracado GerarArvore(CenaHidraulica cena, OpcoesTracadoAF op)
+        {
+            var (alertas, theta, termos) = Preparar(cena, op);
 
             // ---------- 3) plano de cota
-            double zRamal = PlanoCotas.CotaRamal(cena.CotaPisoM, cena.CotaForroM, op.Cotas, out var avisoCota) + op.OffsetCotaM;
-            if (avisoCota != null) alertas.Add(avisoCota);
+            double zRamal;
+            if (op.CotaPlanoFixaM is double zFixo) zRamal = zFixo;
+            else
+            {
+                zRamal = PlanoCotas.CotaRamal(cena.CotaPisoM, cena.CotaForroM, op.Cotas, out var avisoCota) + op.OffsetCotaM;
+                if (avisoCota != null) alertas.Add(avisoCota);
+                zRamal = PlanoCotas.AjustarParaPrumadas(zRamal, cena.Aparelhos.Select(a => a.CotaPontoM), cena.CotaPisoM, cena.CotaForroM, out var avisoPrumada, op.PernaMinimaInternaM);
+                if (avisoPrumada != null) alertas.Add(avisoPrumada);
+            }
 
             // ---------- 4) raiz da árvore
             Ponto2 raiz;
@@ -346,9 +435,14 @@ namespace BahrHidro.Core.Routing
             => GeometriaPolilinha.RemoverColineares(pts.Select(p => new Vetor3(p.X, p.Y, p.Z)).ToList(), removerRetornos: true)
                 .Select(v => new Ponto3(v.X, v.Y, v.Z)).ToList();
 
-        /// <summary>Prumadas de uma mesma parede ficam na MESMA linha (mediana) e espaçadas ao longo dela.</summary>
-        private static void AlinharPrumadas(List<Term> termos, OpcoesTracadoAF op)
+        /// <summary>
+        /// Prumadas de uma mesma parede ficam na MESMA linha (mediana) e espaçadas ao longo dela. Duas regras de construtibilidade:
+        /// a perna do conector até a linha tem ao menos <see cref="OpcoesTracadoAF.PernaMinimaPontaM"/> (a linha entra na parede o necessário), e o
+        /// deslocamento da prumada ao longo da parede é zero ou ao menos <see cref="OpcoesTracadoAF.PernaMinimaInternaM"/> (nada de "jogo" de poucos cm).
+        /// </summary>
+        private static void AlinharPrumadas(List<Term> termos, OpcoesTracadoAF op, double theta)
         {
+            double gap = Math.Max(op.EspacamentoMinimoPrumadasM, op.PernaMinimaInternaM);
             foreach (var grupoOrient in termos.GroupBy(t => (t.AlongU, t.Sinal, t.SemParede)))
             {
                 var faixas = new List<List<Term>>();
@@ -364,11 +458,34 @@ namespace BahrHidro.Core.Routing
                     var coords = f.Select(t => t.AlongU ? t.Proj.V : t.Proj.U).OrderBy(x => x).ToList();
                     double mediana = coords.Count % 2 == 1 ? coords[coords.Count / 2] : (coords[coords.Count / 2 - 1] + coords[coords.Count / 2]) / 2.0;
                     var ordenados = f.OrderBy(t => t.AlongU ? t.Proj.U : t.Proj.V).ToList();
-                    var along = PlanejadorRamaisAguaFria.ResolverEspacamento(ordenados.Select(t => t.AlongU ? t.Proj.U : t.Proj.V).ToList(), op.EspacamentoMinimoPrumadasM);
+
+                    // posição real de cada conector, no quadro local: perpendicular à parede (perp) e ao longo dela (along)
+                    var fix = ordenados.Select(t => QuadroOrtogonal.ParaLocal(t.A.X, t.A.Y, theta)).ToList();
+                    var fixPerp = fix.Select((p, i) => ordenados[i].AlongU ? p.V : p.U).ToList();
+                    var fixAlong = fix.Select((p, i) => ordenados[i].AlongU ? p.U : p.V).ToList();
+
+                    if (!ordenados[0].SemParede && Math.Abs(op.OffsetLateralM) < 1e-9)
+                    {
+                        // perna de ponta: a linha entra na parede até a distância mínima do conector mais próximo
+                        int sinal = ordenados[0].Sinal;
+                        mediana = sinal > 0 ? Math.Min(mediana, fixPerp.Min() - op.PernaMinimaPontaM) : Math.Max(mediana, fixPerp.Max() + op.PernaMinimaPontaM);
+                    }
+
+                    // ao longo da parede: espaçamento mínimo entre prumadas e deslocamento zero ou ≥ mínimo em relação ao conector
+                    var along = new double[ordenados.Count];
+                    for (int i = 0; i < ordenados.Count; i++)
+                    {
+                        double alvo = fixAlong[i];
+                        if (i > 0 && alvo < along[i - 1] + gap) alvo = along[i - 1] + gap;
+                        double desloc = alvo - fixAlong[i];
+                        if (desloc > 1e-3 && desloc < op.PernaMinimaInternaM) alvo = fixAlong[i] + op.PernaMinimaInternaM;
+                        along[i] = alvo;
+                    }
                     for (int i = 0; i < ordenados.Count; i++)
                     {
                         var t = ordenados[i];
-                        t.Base = t.AlongU ? new Ponto2(along[i], mediana) : new Ponto2(mediana, along[i]);
+                        double perp = t.SemParede ? fixPerp[i] : mediana;   // sem parede: a prumada fica no próprio aparelho (nada de perna de poucos mm)
+                        t.Base = t.AlongU ? new Ponto2(along[i], perp) : new Ponto2(perp, along[i]);
                     }
                 }
             }

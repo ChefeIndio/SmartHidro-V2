@@ -521,7 +521,7 @@ namespace BahrHidro.Revit
                 }
             }
 
-            tx.Commit();
+            tx.ConfirmarOuFalhar();
 
             return
                 $"Execução concluída no modelo Revit 2026:\n" +

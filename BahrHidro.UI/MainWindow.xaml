@@ -914,6 +914,12 @@
                                         <ComboBox x:Name="RedeMaterialComboBox" Width="150" Margin="0,0,16,0" DropDownOpened="RedeMaterialComboBox_DropDownOpened" ToolTip="O dimensionamento usa somente as bitolas deste material do catálogo." />
                                         <TextBlock Text="P mín. ponto (m.c.a.):" FontWeight="SemiBold" Foreground="#9A3412" VerticalAlignment="Center" Margin="0,0,6,0" />
                                         <TextBox x:Name="RedePressaoMinimaTextBox" Width="50" Text="1,0" Margin="0,0,16,0" ToolTip="NBR 5626:2020 — pressão dinâmica mínima nos pontos de utilização: 10 kPa (≈ 1,0 m.c.a.). Aumente se o fabricante do aparelho exigir mais." />
+                                        <TextBlock Text="Perda de carga:" FontWeight="SemiBold" Foreground="#9A3412" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <ComboBox x:Name="RedeMetodoPerdaComboBox" Width="190" SelectedIndex="0" Margin="0,0,16,0" ToolTip="Darcy-Weisbach usa a rugosidade do material; Fair-Whipple-Hsiao é a fórmula empírica usada na prática da NBR 5626. A perda localizada é sempre ΣK·V²/2g.">
+                                            <ComboBoxItem Content="Darcy-Weisbach (rugosidade)" Tag="DW" />
+                                            <ComboBoxItem Content="Fair-Whipple-Hsiao (NBR 5626)" Tag="FWH" />
+                                        </ComboBox>
+                                        <CheckBox x:Name="RedePressaoPorAparelhoCheckBox" IsChecked="True" Content="P mín. por aparelho" VerticalAlignment="Center" Margin="0,0,16,0" ToolTip="Válvula de descarga ≥ 1,5 m.c.a.; chuveiro/aquecedor ≥ 2,0 m.c.a.; demais pontos usam o mínimo geral. Use o dado do fabricante quando houver." />
                                         <Button Content="Calcular Rede Hidráulica" Style="{StaticResource PrimaryButton}" Click="CalcularRede_Click" />
                                     </StackPanel>
                                     <TextBlock x:Name="StatusCalculoAguaFriaText" DockPanel.Dock="Right" Text="Importe a rede 3D do Revit e clique em Calcular." Foreground="#C26619" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -930,6 +936,7 @@
                                 <StackPanel>
                                     <TextBlock Text="PARECER TÉCNICO &amp; AUDITORIA NORMATIVA (NBR 5626 + COMPATIBILIZAÇÃO LSF)" FontSize="11.5" FontWeight="Bold" Foreground="#92400E" Margin="0,0,0,4" />
                                     <TextBlock x:Name="ParecerTecnicoAguaFriaText" Text="Importe o traçado básico do Revit e clique em 'Calcular Rede Hidráulica' para receber o diagnóstico de pressões, velocidades, bitolas e compatibilização LSF." FontSize="12" Foreground="#78350F" TextWrapping="Wrap" />
+                                    <Button x:Name="LocalizarCriticoRevitButton" Content="Localizar ponto crítico no Revit" Click="LocalizarCriticoRevit_Click" HorizontalAlignment="Left" Margin="0,8,0,0" Padding="10,4" />
                                 </StackPanel>
                             </Border>
                             <TextBlock x:Name="ResumoTrocasTubosText" Text="Calcule a rede para visualizar quais tubos foram alterados, o motivo técnico e o impacto hidráulico." FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" />

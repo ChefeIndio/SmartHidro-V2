@@ -392,10 +392,18 @@ using BahrHidro.Core.Hydraulic.Network;
     Console.WriteLine(" TESTE DO CALCULADOR DA REDE");
     Console.WriteLine("====================================");
 
-    var resultadosRede =
-        HydraulicNetworkCalculator.Calculate(
-            rede,
-            1.004e-6);
+    // HydraulicNetworkCalculator (duplicata do HydraulicNetworkSolver) foi removido: cada trecho é calculado direto.
+    var resultadosRede = rede.Segments
+        .Select(segmento => (
+            SegmentName: segmento.Name,
+            HydraulicResult: HydraulicSegmentCalculator.Calculate(
+                segmento.FlowLitersPerSecond ?? throw new Exception($"Vazão ausente no trecho {segmento.Name}"),
+                segmento.LengthMeters,
+                segmento.InternalDiameterMm ?? throw new Exception($"Diâmetro ausente no trecho {segmento.Name}"),
+                segmento.AbsoluteRoughnessMm,
+                1.004e-6,
+                segmento.TotalLossCoefficientK)))
+        .ToList();
 
     Console.WriteLine(
         $"Trechos calculados: {resultadosRede.Count}");

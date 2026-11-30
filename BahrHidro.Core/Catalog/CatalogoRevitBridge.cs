@@ -34,7 +34,7 @@ namespace BahrHidro.Core.Catalog
                 string json = JsonSerializer.Serialize(itens, new JsonSerializerOptions { WriteIndented = true });
                 File.WriteAllText(ArquivoPersistencia, json);
             }
-            catch { }
+            catch (Exception exLog) { BahrHidro.Core.Diagnostics.LogLocal.Registrar(exLog, "CatalogoRevitBridge.cs:37"); }
         }
 
         public static List<CatalogoItemSyncDto> CarregarItensManuais()

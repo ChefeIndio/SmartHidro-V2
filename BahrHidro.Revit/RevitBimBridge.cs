@@ -77,7 +77,7 @@ namespace BahrHidro.Revit
                     info.Address = address;
                     info.Author = author;
                 }
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
         
                 return true;
@@ -180,7 +180,7 @@ namespace BahrHidro.Revit
             try
             {
                 NomeacaoTubosRevit.GravarNomes(doc, extracao.NomesPorTubo);
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
             }
             catch (System.Exception ex)
             {
@@ -334,7 +334,7 @@ namespace BahrHidro.Revit
                         falhas.Add($"{System.IO.Path.GetFileName(caminho)}: {ex.Message}");
                     }
                 }
-                tx.Commit();
+                tx.ConfirmarOuFalhar();
                 var texto = $"Famílias carregadas: {novas}. Já existiam no projeto: {jaExistiam}.";
                 if (falhas.Count > 0) texto += $"\nNão carregadas ({falhas.Count}):\n• " + string.Join("\n• ", falhas);
                 return texto;

@@ -15,7 +15,7 @@ namespace BahrHidro.Core.Routing
     public sealed class OpcoesRoteamento
     {
         /// <summary>Espaçamento do preenchimento uniforme da grade, além das coordenadas-chave (m).</summary>
-        public double PassoPreenchimentoM { get; init; } = 0.30;
+        public double PassoPreenchimentoM { get; init; } = 50.0;
         /// <summary>Coordenadas-chave mais próximas que isto contam como uma só (m).</summary>
         public double ToleranciaChaveM { get; init; } = 0.01;
         /// <summary>Penalidade de cada curva de 90°, em metros equivalentes de tubo (evita zigue-zague).</summary>

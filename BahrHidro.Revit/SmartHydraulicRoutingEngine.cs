@@ -316,7 +316,7 @@ namespace BahrHidro.Revit
                 WriteExecutionAuditLog(doc, zones.Count, allCreated.Count, lsfCrossings, cwPhysics, hwPhysics, rainSummary, strategyLog);
 
                 if (ownTransaction && tx != null)
-                    tx.Commit();
+                    tx.ConfirmarOuFalhar();
             }
             catch
             {
