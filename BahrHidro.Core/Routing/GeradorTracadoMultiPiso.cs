@@ -40,6 +40,14 @@ namespace BahrHidro.Core.Routing
         public double AfastamentoColunasM { get; init; } = 0.16;
         /// <summary>Registro de gaveta da coluna abaixo do barrilete (m): longe o bastante do joelho/tê do topo e da redução para caber a peça.</summary>
         public double RegistroAbaixoDoBarrileteM { get; init; } = 0.50;
+        /// <summary>Altura de operação do registro de gaveta do ambiente acima do piso (m), como nos projetos executivos.</summary>
+        public double AlturaRegistroGavetaM { get; init; } = 1.80;
+        /// <summary>Cada ambiente (aparelhos encadeados a menos de <see cref="DistanciaAmbienteM"/>) tem a sua descida e o seu registro.</summary>
+        public bool DescidaPorAmbiente { get; init; } = true;
+        public double DistanciaAmbienteM { get; init; } = 1.80;
+        /// <summary>Plano do ramal por ambiente (padrão da prancha): banheiro baixo; cozinha/lavanderia na altura dos pontos.</summary>
+        public bool PlanoPorAmbiente { get; init; } = true;
+        public double AlturaRamalBanheiroM { get; init; } = 0.30;
     }
 
     public sealed record PavimentoResumo(string Nome, double CotaPisoM, double CotaRamalM, double ShaftX, double ShaftY, int Aparelhos, int ValvulasDescarga);
@@ -89,9 +97,10 @@ namespace BahrHidro.Core.Routing
 
             // ---------- pavimentos (do mais alto ao mais baixo)
             var pisos = AgruparPisos(cena, op);
-            var nomes = pisos.OrderBy(p => p.Cota).Select((p, i) => (p, n: $"Piso {i + 1}")).ToList();
-            foreach (var (p, n) in nomes) p.Nome = n;
-            bool terreo = pisos.Count == 1;
+            // um pavimento pode ter vários ambientes (banheiros, cozinha, lavanderia), cada um com a sua descida: o nome vem da cota
+            var cotasDistintas = pisos.Select(p => Math.Round(p.Cota, 2)).Distinct().OrderBy(c => c).ToList();
+            foreach (var p in pisos) p.Nome = $"Piso {cotasDistintas.IndexOf(Math.Round(p.Cota, 2)) + 1}";
+            bool terreo = cotasDistintas.Count == 1;
 
             // ---------- caixa e barrilete
             double somaPeso = 0, cx = 0, cy = 0;
@@ -121,7 +130,13 @@ namespace BahrHidro.Core.Routing
             if (comRamal.Count > 0)
             {
                 var grupos = new List<List<Piso>>();
-                if (op.Modo == ModoDistribuicaoVertical.ColunaCompartilhadaDerivacao) grupos.Add(comRamal.ToList());
+                if (op.Modo == ModoDistribuicaoVertical.ColunaCompartilhadaDerivacao)
+                {
+                    // coluna única: o maior ambiente de cada pavimento; os demais ambientes têm descida própria
+                    var principais = comRamal.GroupBy(p => p.Nome).Select(g => g.OrderByDescending(x => x.Outros.Count).First()).ToList();
+                    grupos.Add(principais);
+                    grupos.AddRange(comRamal.Except(principais).Select(p => new List<Piso> { p }));
+                }
                 else if (op.Modo == ModoDistribuicaoVertical.RamificacaoNoBarrilete) grupos.AddRange(comRamal.Select(p => new List<Piso> { p }));
                 else
                     foreach (var p in comRamal)
@@ -163,8 +178,9 @@ namespace BahrHidro.Core.Routing
                 var alvoC = paradas.OrderBy(q => Dist(caixa.X, caixa.Y, q.X, q.Y)).First();
                 var (cdx, cdy) = EixoDominante(alvoC.X - caixa.X, alvoC.Y - caixa.Y);
                 var piso0 = alvoC.Pisos[0];
-                var (ax, ay, ok) = GeradorTracadoAguaFria.AncorarNoTronco(cena with { Aparelhos = piso0.Outros, CotaPisoM = piso0.Cota }, op.Af, alvoC.X, alvoC.Y,
-                    (x, y) => AceitaParada(x, y, caixa.X, caixa.Y, cdx, cdy, 0.30) && paradas.Where(o => !ReferenceEquals(o, alvoC)).All(o => Dist(o.X, o.Y, x, y) >= 0.30 - 1e-9));
+                var (ax, ay, ok) = GeradorTracadoAguaFria.AncorarNoTronco(cena with { Aparelhos = piso0.Outros, CotaPisoM = piso0.Cota }, ComPlanoFixo(op.Af, piso0.Ramal, 0.0), alvoC.X, alvoC.Y,
+                    (x, y) => AceitaParada(x, y, caixa.X, caixa.Y, cdx, cdy, 0.30) && paradas.Where(o => !ReferenceEquals(o, alvoC)).All(o => Dist(o.X, o.Y, x, y) >= 0.30 - 1e-9)
+                              && !NoVao(cena, x, y, alvoC.Pisos.Min(pp => pp.Ramal), zb, op.DiametroColunaMm));
                 if (ok) { alvoC.X = ax; alvoC.Y = ay; }
             }
 
@@ -262,8 +278,9 @@ namespace BahrHidro.Core.Routing
                 finais.Add(s with { Pontos = pts });
             }
 
-            var resumo = pisos.OrderByDescending(p => p.Cota)
-                .Select(p => new PavimentoResumo(p.Nome, p.Cota, p.Ramal, p.SX, p.SY, p.Total, p.Vds.Count)).ToList();
+            var resumo = pisos.GroupBy(p => p.Nome).Select(g => g.OrderByDescending(x => x.Total).First())
+                .OrderByDescending(p => p.Cota)
+                .Select(p => new PavimentoResumo(p.Nome, p.Cota, p.Ramal, p.SX, p.SY, pisos.Where(x => x.Nome == p.Nome).Sum(x => x.Total), pisos.Where(x => x.Nome == p.Nome).Sum(x => x.Vds.Count))).ToList();
             return new ResultadoMultiPiso(new PlanoDeTracado(finais, alertas, tes, null, regs), terreo, adotado, caixa, zb, resumo);
         }
 
@@ -275,7 +292,16 @@ namespace BahrHidro.Core.Routing
             var pisos = q.Pisos; // do topo para baixo
             double zRegistro = zb - op.RegistroAbaixoDoBarrileteM;
             string tipo = pisos.Count > 1 ? "Coluna compartilhada" : $"Coluna {pisos[0].Nome}";
-            regs.Add(new RegistroPlano($"Registro de gaveta - {tipo}", "gaveta", new Ponto3(q.X, q.Y, Math.Max(zRegistro, pisos[0].Ramal + 0.30))));
+            // coluna de um pavimento: registro de gaveta à altura de operação (1,80 m do piso), na entrada do ambiente, quando a coluna passa por ela;
+            // senão (ramal pelo forro ou coluna compartilhada), logo abaixo do barrilete
+            double zOperacao = pisos[0].Cota + op.AlturaRegistroGavetaM;
+            double zReg;
+            if (pisos.Count == 1 && EhBanheiro(pisos[0]) && zb - pisos[0].Ramal >= 0.60)
+                zReg = pisos[0].Ramal + 0.15;                 // banheiro: na descida, logo acima do ramal (padrão da prancha: sob o lavatório)
+            else if (pisos.Count == 1 && zOperacao > pisos[0].Ramal + 0.15 && zOperacao < zb - 0.30)
+                zReg = zOperacao;                             // cozinha/lavanderia: 1,80 m, na descida
+            else zReg = Math.Max(zRegistro, pisos[0].Ramal + 0.30);
+            regs.Add(new RegistroPlano($"Registro de gaveta - {tipo}", "gaveta", new Ponto3(q.X, q.Y, zReg)));
 
             double zAtual = zb;
             for (int i = 0; i < pisos.Count; i++)
@@ -356,7 +382,7 @@ namespace BahrHidro.Core.Routing
             var proj = ProjetorParede.Projetar(vd.X, vd.Y, vd.CotaPontoM, paredes, op.Af.AlcanceParedeM, direcaoPreferida: (vd.DirX, vd.DirY));
             double gap = Math.Max(op.Af.EspacamentoMinimoPrumadasM, op.Af.PernaMinimaInternaM);
             double rVd = Math.Max(op.Af.DiametroValvulaDescargaMm, RegraDescarga.DnMinimoValvulaMm) / 2000.0;
-            var basesPiso = p.Outros.Count > 0 ? GeradorTracadoAguaFria.BasesDasPrumadas(cena with { Aparelhos = p.Outros, CotaPisoM = p.Cota }, op.Af) : Array.Empty<(double X, double Y)>();
+            var basesPiso = p.Outros.Count > 0 ? GeradorTracadoAguaFria.BasesDasPrumadas(cena with { Aparelhos = p.Outros, CotaPisoM = p.Cota }, ComPlanoFixo(op.Af, p.Ramal, 0.0)) : Array.Empty<(double X, double Y)>();
             if (proj == null) return (vd.X, vd.Y, 0, 0, true);
 
             double nx = proj.NormalX, ny = proj.NormalY, tx = -ny, ty = nx;
@@ -378,6 +404,7 @@ namespace BahrHidro.Core.Routing
                     if (k > 0 && Math.Abs(cAl) < ComprimentoMinimoTrecho.MinimoM - 1e-9) continue;   // deslocamento zero ou ≥ 0,15 m
                     double x = proj.X + tx * cAl, y = proj.Y + ty * cAl;
                     if (paradas.Any(o => Dist(o.X, o.Y, x, y) < gap - 1e-9) || basesPiso.Any(b => Dist(b.X, b.Y, x, y) < gap - 1e-9)) continue;
+                    if (NoVao(cena, x, y, vd.CotaPontoM, zb, op.Af.DiametroValvulaDescargaMm)) continue;
                     var pe = new Ponto3(x, y, vd.CotaPontoM);
                     var coluna = (new Ponto3(x, y, zb), pe);
                     foreach (bool naParede in new[] { true, false })
@@ -389,6 +416,24 @@ namespace BahrHidro.Core.Routing
                         if (!Livre(geo)) continue;
                         return (x, y, nx, ny, naParede);
                     }
+                }
+            // sem ponto livre na parede (ex.: ramal na mesma altura do ponto da descarga ao longo de toda a parede):
+            // a coluna exclusiva desce direto sobre o ponto, à frente da parede
+            if (!paradas.Any(o => Dist(o.X, o.Y, vd.X, vd.Y) < gap - 1e-9) && !basesPiso.Any(b => Dist(b.X, b.Y, vd.X, vd.Y) < gap - 1e-9)
+                && Livre(new[] { (new Ponto3(vd.X, vd.Y, zb), conector) }))
+            {
+                alertas.Add($"'{vd.Nome}': a parede está ocupada pelo ramal na altura da descarga; a coluna exclusiva desce direto sobre o ponto, à frente da parede.");
+                return (vd.X, vd.Y, 0, 0, true);
+            }
+            // último recurso: o ponto mais perto, ao longo da parede, longe das outras colunas (pode cruzar o ramal: há alerta)
+            for (int k = 0; k <= 120; k++)
+                foreach (int sinal in k == 0 ? new[] { 1 } : new[] { 1, -1 })
+                {
+                    double cAl = sinal * k * 0.05;
+                    double x = proj.X + tx * cAl, y = proj.Y + ty * cAl;
+                    if (paradas.Any(o => Dist(o.X, o.Y, x, y) < gap - 1e-9) || basesPiso.Any(b => Dist(b.X, b.Y, x, y) < gap - 1e-9)) continue;
+                    alertas.Add($"'{vd.Nome}': não houve ponto livre na parede para a coluna exclusiva; confira cruzamentos com o ramal.");
+                    return (x, y, nx, ny, true);
                 }
             alertas.Add($"'{vd.Nome}': não houve ponto livre na parede para a coluna exclusiva; ela desce na projeção do vaso. Confira cruzamentos.");
             return (proj.X, proj.Y, nx, ny, true);
@@ -407,6 +452,32 @@ namespace BahrHidro.Core.Routing
         }
 
         private const double SaidaMinimaM = 0.30;
+
+        /// <summary>Agrupa os aparelhos de um pavimento em ambientes por encadeamento (ligação simples) a menos de <paramref name="dist"/>.</summary>
+        private static List<List<AparelhoCena>> Ambientes(List<AparelhoCena> aps, double dist)
+        {
+            var grupo = Enumerable.Range(0, aps.Count).ToArray();
+            int Raiz(int i) { while (grupo[i] != i) i = grupo[i] = grupo[grupo[i]]; return i; }
+            for (int i = 0; i < aps.Count; i++)
+                for (int j = i + 1; j < aps.Count; j++)
+                    if (Dist(aps[i].X, aps[i].Y, aps[j].X, aps[j].Y) <= dist) grupo[Raiz(i)] = Raiz(j);
+            return Enumerable.Range(0, aps.Count).GroupBy(Raiz).Select(g => g.Select(i => aps[i]).ToList()).ToList();
+        }
+
+        /// <summary>Ambiente molhado de banho (chuveiro, bacia, ducha): o registro de gaveta fica na descida logo acima do ramal, sob o lavatório.</summary>
+        private static bool EhBanheiro(Piso p) => p.Outros.Concat(p.Vds).Any(a =>
+        {
+            string t = ClassificadorRegistro.Normalizar(a.Categoria + " " + a.Nome);
+            return t.Contains("chuveiro") || t.Contains("ducha") || t.Contains("bacia") || t.Contains("vaso") || t.Contains("banheira");
+        });
+
+        /// <summary>Uma coluna vertical em (x, y) entre z1 e z2 passaria pelo vão de uma porta ou janela.</summary>
+        private static bool NoVao(CenaHidraulica cena, double x, double y, double z1, double z2, double dnMm)
+        {
+            double f = dnMm / 2000.0 + 0.03;
+            return cena.Obstaculos.Any(o => (o.Categoria.Contains("Porta", StringComparison.OrdinalIgnoreCase) || o.Categoria.Contains("Janela", StringComparison.OrdinalIgnoreCase))
+                && x > o.MinX - f && x < o.MaxX + f && y > o.MinY - f && y < o.MaxY + f && Math.Max(z1, z2) > o.MinZ && Math.Min(z1, z2) < o.MaxZ);
+        }
 
         /// <summary>Peças retas (3D) de um trecho, com o raio do tubo.</summary>
         private static IEnumerable<(Ponto3 A, Ponto3 B, double R)> Pecas(SegmentoTracado s)
@@ -463,6 +534,19 @@ namespace BahrHidro.Core.Routing
                 var g = grupos.FirstOrDefault(x => Math.Abs(x[0].CotaPisoM - a.CotaPisoM) <= op.TolerarMesmoPavimentoM);
                 if (g != null) g.Add(a); else grupos.Add(new List<AparelhoCena> { a });
             }
+            // cada pavimento se divide em AMBIENTES (aparelhos encadeados a menos de DistanciaAmbienteM): cada ambiente recebe a sua
+            // descida do barrilete e o seu registro, como no projeto executivo (banheiros, cozinha e lavanderia com descidas próprias)
+            if (op.DescidaPorAmbiente)
+            {
+                var porAmbiente = new List<List<AparelhoCena>>();
+                foreach (var g in grupos)
+                {
+                    double cotaG = g.Average(a => a.CotaPisoM);
+                    foreach (var amb in Ambientes(g, op.DistanciaAmbienteM))
+                        porAmbiente.Add(amb.Select(a => a with { CotaPisoM = a.CotaPisoM }).ToList());
+                }
+                grupos = porAmbiente;
+            }
             var pisos = new List<Piso>();
             foreach (var g in grupos)
             {
@@ -471,15 +555,30 @@ namespace BahrHidro.Core.Routing
                 var p = new Piso { Cota = cota, SX = sx, SY = sy };
                 foreach (var a in g)
                     if (RegraDescarga.Classificar(a) == TipoDescarga.ValvulaDescarga) p.Vds.Add(a); else p.Outros.Add(a);
+                double z0 = PlanoCotas.CotaRamal(cota, cena.CotaForroM, op.Af.Cotas, out _) + op.Af.OffsetCotaM;
+                var alturas = (p.Outros.Count > 0 ? p.Outros : p.Vds).Select(a => a.CotaPontoM).ToList();
+                // ambiente só com pontos altos (pia, tanque, máquina): o ramal corre na altura do ponto mais baixo e a descida vem direto
+                // do forro até ele (antes descia até o ramal baixo e cada ponto subia de volta: dois tubos paralelos)
+                // padrão da prancha: banheiro com ramal baixo (~0,30 m) dentro da parede, pontos subindo/descendo dele
+                if (op.Af.CotaPlanoFixaM == null && op.PlanoPorAmbiente && EhBanheiro(p))
+                    z0 = cota + op.AlturaRamalBanheiroM + op.Af.OffsetCotaM;
+                else if (op.Af.CotaPlanoFixaM == null && alturas.Min() >= z0 + 0.25)
+                {
+                    double zAlto = alturas.Min();
+                    double x0 = g.Min(a => a.X) - 1.0, x1 = g.Max(a => a.X) + 1.0, y0 = g.Min(a => a.Y) - 1.0, y1 = g.Max(a => a.Y) + 1.0;
+                    bool bateEmVao = cena.Obstaculos.Any(o => (o.Categoria.Contains("Porta", StringComparison.OrdinalIgnoreCase) || o.Categoria.Contains("Janela", StringComparison.OrdinalIgnoreCase))
+                        && o.MaxX > x0 && o.MinX < x1 && o.MaxY > y0 && o.MinY < y1 && zAlto > o.MinZ - 0.05 && zAlto < o.MaxZ + 0.05);
+                    if (!bateEmVao) z0 = zAlto;
+                }
+                p.Ramal = PlanoCotas.AjustarParaPrumadas(z0, alturas, cota, cena.CotaForroM, out _, op.Af.PernaMinimaInternaM);
                 if (p.Outros.Count > 0)
                 {
                     // a coluna desce DENTRO da parede, sobre a linha do tronco, afastada das prumadas dos aparelhos
-                    var (ax, ay, ancorado) = GeradorTracadoAguaFria.AncorarNoTronco(cena with { Aparelhos = p.Outros, CotaPisoM = cota }, op.Af, sx, sy);
+                    // (prumadas calculadas no plano real deste ambiente: o pé do par geminado depende dele)
+                    var (ax, ay, ancorado) = GeradorTracadoAguaFria.AncorarNoTronco(cena with { Aparelhos = p.Outros, CotaPisoM = cota }, ComPlanoFixo(op.Af, p.Ramal, 0.0), sx, sy,
+                        (x, y) => !NoVao(cena, x, y, cota, cota + 3.0, op.DiametroColunaMm));
                     if (ancorado) { p.SX = ax; p.SY = ay; }
                 }
-                double z0 = PlanoCotas.CotaRamal(cota, cena.CotaForroM, op.Af.Cotas, out _) + op.Af.OffsetCotaM;
-                var alturas = (p.Outros.Count > 0 ? p.Outros : p.Vds).Select(a => a.CotaPontoM);
-                p.Ramal = PlanoCotas.AjustarParaPrumadas(z0, alturas, cota, cena.CotaForroM, out _, op.Af.PernaMinimaInternaM);
                 pisos.Add(p);
             }
             return pisos.OrderByDescending(p => p.Cota).ToList();

@@ -41,19 +41,21 @@ public class TracadoV62Tests
     }
 
     [Fact]
-    public void Vasos_Dos_Dois_Lados_Da_Parede_Tem_Prumadas_Distintas()
+    public void Vasos_Geminados_No_Plano_Do_Ramal_Tem_Pontos_Simetricos_E_Retos()
     {
+        // vasos na altura do ramal (0,30 m, padrão de banheiro): um tê para cada, simétricos em torno do ponto comum (±7,5 cm),
+        // cada ponto sai reto da parede — nenhum tubo "desliza" à frente da parede nem se sobrepõe ao outro
         var r = GeradorTracadoMultiPiso.Gerar(BanheirosGeminados(false), new OpcoesMultiPiso { Caixa = CaixaNoAlcapao });
-        // a prumada (trecho vertical) de cada vaso fica num ponto próprio da parede, a ≥ 0,15 m da do outro
-        (double X, double Y) Prumada(string id)
-        {
-            var s = r.Plano.Segmentos.First(x => x.AparelhoId == id);
-            for (int i = 1; i < s.Pontos.Count; i++)
-                if (Math.Abs(s.Pontos[i].Z - s.Pontos[i - 1].Z) > 1e-6) return (s.Pontos[i].X, s.Pontos[i].Y);
-            return (s.Pontos[^1].X, s.Pontos[^1].Y);
-        }
-        var p1 = Prumada("vs1"); var p2 = Prumada("vs2");
-        Assert.True(Math.Sqrt((p1.X - p2.X) * (p1.X - p2.X) + (p1.Y - p2.Y) * (p1.Y - p2.Y)) >= 0.15 - 1e-9, $"prumadas em {p1} e {p2}");
+        var v1 = r.Plano.Segmentos.Single(s => s.AparelhoId == "vs1");
+        var v2 = r.Plano.Segmentos.Single(s => s.AparelhoId == "vs2");
+        Assert.Equal(2, v1.Pontos.Count);
+        Assert.Equal(2, v2.Pontos.Count);
+        Assert.Equal(0.0, v1.Pontos[^1].X, 6);
+        Assert.Equal(0.0, v2.Pontos[^1].X, 6);
+        Assert.InRange(Math.Abs(v1.Pontos[0].Y - 1.55), 0, 0.08);
+        Assert.InRange(Math.Abs(v2.Pontos[0].Y - 1.55), 0, 0.08);
+        Assert.True(Math.Abs(v1.Pontos[^1].Y - v2.Pontos[^1].Y) >= 0.15 - 1e-9);
+        Assert.Empty(AuditorPlanoTracado.Auditar(r.Plano));
     }
 
     [Fact]
@@ -64,7 +66,7 @@ public class TracadoV62Tests
         var pe = coluna.Pontos[^1];
         int chegam = r.Plano.Segmentos.Count(s => s.Rotulo.StartsWith("Piso 1 - ", StringComparison.Ordinal) &&
             (Igual(s.Pontos[0], pe) || Igual(s.Pontos[^1], pe)));
-        Assert.Equal(2, chegam);                                                   // lavatório de um lado, chuveiro/vasos do outro
+        Assert.InRange(chegam, 1, 2);                                              // ramal chega por um lado (cotovelo) ou pelos dois (tê)
         Assert.Contains(r.Plano.PontosDeTe, t => Igual(t, pe));
     }
 

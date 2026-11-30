@@ -42,12 +42,10 @@ namespace BahrHidro.Revit
                 w.X1 * PesParaMetros, w.Y1 * PesParaMetros, w.X2 * PesParaMetros, w.Y2 * PesParaMetros,
                 w.Width * PesParaMetros, w.MinZ * PesParaMetros, w.MaxZ * PesParaMetros)).ToList();
 
+            // portas e janelas SEMPRE entram (nenhum tubo pode cortar um vão); perfis de steel frame só quando pedido
             var obstaculos = new List<ObstaculoCena>();
-            if (incluirObstaculos)
-            {
-                obstaculos.AddRange(contexto.OpeningObstacles.Select(b => Caixa("Porta/Janela", b)));
-                obstaculos.AddRange(contexto.SteelObstacles.Select(b => Caixa("Steel Frame", b)));
-            }
+            obstaculos.AddRange(contexto.OpeningObstacles.Select(b => Caixa("Porta/Janela", b)));
+            if (incluirObstaculos) obstaculos.AddRange(contexto.SteelObstacles.Select(b => Caixa("Steel Frame", b)));
 
             OrigemCena? o = origem is { } s
                 ? new OrigemCena(s.Nome, s.XFt * PesParaMetros, s.YFt * PesParaMetros, s.ZFt * PesParaMetros, s.DirX, s.DirY)

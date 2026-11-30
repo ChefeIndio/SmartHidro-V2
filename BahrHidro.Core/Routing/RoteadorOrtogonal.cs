@@ -262,7 +262,9 @@ namespace BahrHidro.Core.Routing
         private static readonly int[] DIv = { 0, 0, 1, -1 };
 
         /// <param name="direcaoProibidaNaRaiz">Direção (0=+U, 1=−U, 2=+V, 3=−V) em que nenhum trecho pode sair da raiz (ex.: de volta sobre a saída da caixa).</param>
-        public static ArvoreRoteada Construir(GradeHanan g, Ponto2 raiz, IReadOnlyList<(string Id, Ponto2 P)> terminais, OpcoesRoteamento? op = null, int direcaoProibidaNaRaiz = -1)
+        /// <param name="exclusivos">Terminais cujo nó aceita um único ramal chegando e por onde nenhum ramal passa reto (ali já há 3 tubos).</param>
+        public static ArvoreRoteada Construir(GradeHanan g, Ponto2 raiz, IReadOnlyList<(string Id, Ponto2 P)> terminais, OpcoesRoteamento? op = null,
+            int direcaoProibidaNaRaiz = -1, ISet<string>? exclusivos = null)
         {
             op ??= new OpcoesRoteamento();
             int noRaiz = g.NoExato(raiz);
@@ -281,6 +283,8 @@ namespace BahrHidro.Core.Routing
             naArvore[noRaiz] = true;
             temPrumada[noRaiz] = true;
             foreach (var t in ordem) if (t.No >= 0) temPrumada[t.No] = true;
+            var exclusivo = new bool[g.NumNos];
+            if (exclusivos != null) foreach (var t in ordem) if (t.No >= 0 && exclusivos.Contains(t.Id)) exclusivo[t.No] = true;
 
             var ramos = new List<RamoRoteado>();
             var falhas = new List<string>();
@@ -291,14 +295,14 @@ namespace BahrHidro.Core.Routing
                 if (t.No == noRaiz) { ramos.Add(new RamoRoteado(t.Id, new[] { t.P }, true)); continue; }
 
                 // o tronco já passa em linha reta pelo nó deste aparelho: a prumada sai direto dele (tê), sem ramal extra
-                if (naArvore[t.No] && grau[t.No] == 2 && (mascara[t.No] == 0b0011 || mascara[t.No] == 0b1100))
+                if (!exclusivo[t.No] && naArvore[t.No] && grau[t.No] == 2 && (mascara[t.No] == 0b0011 || mascara[t.No] == 0b1100))
                 {
                     grau[t.No] = 3;
                     ramos.Add(new RamoRoteado(t.Id, new[] { t.P }, true));
                     continue;
                 }
 
-                var caminho = Buscar(g, t.No, naArvore, grau, mascara, temPrumada, op, noRaiz, direcaoProibidaNaRaiz);
+                var caminho = Buscar(g, t.No, naArvore, grau, mascara, temPrumada, op, noRaiz, direcaoProibidaNaRaiz, exclusivo);
                 if (caminho == null) { falhas.Add(t.Id); ramos.Add(new RamoRoteado(t.Id, Array.Empty<Ponto2>(), false)); continue; }
 
                 for (int i = 0; i < caminho.Count; i++)
@@ -330,7 +334,7 @@ namespace BahrHidro.Core.Routing
             return grau[no] == 1 && dirChegada < 4 && mascara[no] == (byte)(1 << dirChegada);
         }
 
-        private static List<int>? Buscar(GradeHanan g, int origem, bool[] naArvore, int[] grau, byte[] mascara, bool[] temPrumada, OpcoesRoteamento op, int noRaiz = -1, int proibida = -1)
+        private static List<int>? Buscar(GradeHanan g, int origem, bool[] naArvore, int[] grau, byte[] mascara, bool[] temPrumada, OpcoesRoteamento op, int noRaiz = -1, int proibida = -1, bool[]? exclusivo = null)
         {
             // estado = (nó, direção de chegada, centímetros que ainda faltam para poder criar outra conexão)
             int cheio = (int)Math.Ceiling(Math.Max(0, op.TrechoMinimoEntreConexoesM) * 100 - 1e-6);
@@ -352,7 +356,7 @@ namespace BahrHidro.Core.Routing
                 if (d > dist[est]) continue;
                 int rem = est % B, nd5 = est / B, no = nd5 / 5, dirIn = nd5 % 5;
 
-                if (no != origem && naArvore[no] && PodeReceberJuncao(no, dirIn, grau, mascara, temPrumada)
+                if (no != origem && naArvore[no] && PodeReceberJuncao(no, dirIn, grau, mascara, temPrumada) && !(exclusivo?[no] == true && grau[no] > 0)
                     && rem == 0 && (cheio == 0 || BracosLongos(g, no, naArvore, grau, mascara, temPrumada, noRaiz, op.TrechoMinimoEntreConexoesM)))
                 {
                     var caminho = new List<int>();
@@ -370,6 +374,7 @@ namespace BahrHidro.Core.Routing
                     int viz = g.No(ju, jv);
                     if (g.Bloqueado(viz)) continue;
                     if (naArvore[viz] && !PodeReceberJuncao(viz, dir, grau, mascara, temPrumada)) continue;
+                    if (exclusivo?[viz] == true && (!naArvore[viz] || grau[viz] > 0)) continue;   // pé exclusivo: não se atravessa nem recebe 2º ramal
                     if (viz == noRaiz && proibida >= 0 && (dir ^ 1) == proibida) continue;   // chegaria à raiz pelo lado proibido
 
                     if (dirIn != 4 && dir == (dirIn ^ 1)) continue; // meia-volta nunca ajuda

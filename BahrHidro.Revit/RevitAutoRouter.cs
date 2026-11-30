@@ -739,13 +739,16 @@ namespace BahrHidro.Revit
 
             var cena = ExtratorCenaRevit.Extrair(contexto, pontos, pisoM, request.InitialDiameterMm, multiPiso ? null : origem, request.AvoidSteelFrameClashes, out var idParaPonto);
 
-            const double SeparacaoAguaQuenteM = 0.15;
+            const double SeparacaoAguaQuenteM = 0.05;   // prancha: AQ corre paralela à AF, ~3–5 cm acima, na mesma parede
+            const double SeparacaoAguaQuenteLateralM = 0.05;
             var opcoes = new OpcoesTracadoAF
             {
                 Cotas = new OpcoesCotas { Modo = ModoPlanoRamal.AlturaFixa, AlturaRamalM = Math.Max(request.TrunkOffsetMeters, 0.10) },
                 Sistema = aguaQuente ? "Água Quente" : "Água Fria",
                 DiametroMm = request.InitialDiameterMm,
-                OffsetLateralM = aguaQuente ? SeparacaoAguaQuenteM : 0.0,
+                // a prumada de água quente fica DENTRO da parede (5 cm para o lado do ambiente), não 15 cm à frente dela;
+                // a separação AF × AQ vem das cotas (±0,15 m) e da posição dos conectores (quente à esquerda, fria à direita)
+                OffsetLateralM = aguaQuente ? SeparacaoAguaQuenteLateralM : 0.0,
                 OffsetCotaM = aguaQuente ? (request.RouteFromAbove ? -SeparacaoAguaQuenteM : SeparacaoAguaQuenteM) : 0.0
             };
 
@@ -837,6 +840,10 @@ namespace BahrHidro.Revit
                     {
                         Connector? alvo = aguaQuente ? ConectorQuenteDoAparelho(fi) : FindColdWaterConnector(fi);
                         // a ponta ligada ao aparelho é a mais perto do CONECTOR dele (a coluna exclusiva da descarga desce de cima até o ponto)
+                        if (alvo == null)
+                            logs.Add($"[Ponto de espera] '{ponto.Name}': a família não tem conector de água; o tubo termina no ponto da parede (ligação por flexível).");
+                        else if (Math.Abs(alvo.CoordinateSystem.BasisZ.Z) > 0.7)
+                            logs.Add($"[Ponto de espera] '{ponto.Name}': o conector da família aponta para {(alvo.CoordinateSystem.BasisZ.Z > 0 ? "cima" : "baixo")}; o tubo chega pela parede e a ligação ao aparelho é por flexível.");
                         XYZ referencia = alvo?.Origin ?? inicio;
                         Connector? ponta = lista.Select(tb => GetClosestConnector(tb, referencia)).Where(cn => cn != null)
                             .OrderBy(cn => cn!.Origin.DistanceTo(referencia)).FirstOrDefault();
@@ -992,6 +999,13 @@ namespace BahrHidro.Revit
             if (ponta.Origin.DistanceTo(alvo.Origin) > UnitUtils.ConvertToInternalUnits(0.05, UnitTypeId.Meters))
             {
                 RelatorioOperacao.RegistrarAviso($"Ligação ao {contexto} não feita: a ponta do tubo está a {UnitUtils.ConvertFromInternalUnits(ponta.Origin.DistanceTo(alvo.Origin), UnitTypeId.Centimeters):F1} cm do conector.");
+                return;
+            }
+            // ligar direto só se o tubo chega de frente para o conector; em ângulo o Revit invalida a ligação ("direção oposta")
+            // e pode desfazer a operação inteira — aí fica o ponto de espera, para ligar com flexível/joelho
+            if (ponta.CoordinateSystem.BasisZ.DotProduct(alvo.CoordinateSystem.BasisZ) > -0.9)
+            {
+                RelatorioOperacao.RegistrarAviso($"Ligação ao {contexto} não feita: o tubo chega pela parede e o conector da família aponta em outra direção. Ponto de espera deixado no lugar (ligar por flexível).");
                 return;
             }
             try { ponta.ConnectTo(alvo); } catch (System.Exception ex) { RelatorioOperacao.Registrar(ex, $"Ligação ao {contexto}"); }
