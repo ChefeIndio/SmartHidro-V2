@@ -26,6 +26,12 @@ namespace BahrHidro.Core.Routing
         public double AlcanceParedeM { get; init; } = 0.85;
         /// <summary>Decisão de alto nível (id do aparelho → id da parede). Se a parede não alcança o aparelho, vale a mais próxima.</summary>
         public IReadOnlyDictionary<string, string>? ParedePorAparelho { get; init; }
+        /// <summary>DN da coluna exclusiva de válvula de descarga (NBR 5626).</summary>
+        public double DiametroValvulaDescargaMm { get; init; } = RegraDescarga.DnMinimoValvulaMm;
+        /// <summary>Afastamento lateral, na saída da origem, entre colunas exclusivas (m).</summary>
+        public double AfastamentoColunasM { get; init; } = 0.12;
+        /// <summary>Degrau de cota entre o plano do tronco e o de cada coluna exclusiva (m), para não cruzar no mesmo nível.</summary>
+        public double DegrauCotaColunaM { get; init; } = 0.12;
     }
 
     /// <summary>
@@ -49,11 +55,93 @@ namespace BahrHidro.Core.Routing
             public bool SemParede;
         }
 
+        /// <summary>
+        /// Entrada pública. Aparelhos com VÁLVULA DE DESCARGA (NBR 5626) ficam FORA da árvore compartilhada: cada um recebe uma coluna
+        /// exclusiva (DN mínimo 40 mm) a partir da origem/barrilete, com registro de gaveta próprio. Bacia com caixa acoplada e demais
+        /// aparelhos seguem na árvore de Steiner e podem dividir ramais.
+        /// </summary>
         public static PlanoDeTracado Gerar(CenaHidraulica cena, OpcoesTracadoAF? op = null)
         {
             ArgumentNullException.ThrowIfNull(cena);
             if (cena.Aparelhos.Count == 0) throw new ArgumentException("Nenhum aparelho na cena.", nameof(cena));
             op ??= new OpcoesTracadoAF();
+
+            var vds = cena.Aparelhos.Where(a => RegraDescarga.Classificar(a) == TipoDescarga.ValvulaDescarga).ToList();
+            if (vds.Count == 0) return GerarArvore(cena, op);
+
+            var segmentos = new List<SegmentoTracado>();
+            var alertas = new List<string>();
+            var tes = new List<Ponto3>();
+            var registros = new List<RegistroPlano>();
+
+            var outros = cena.Aparelhos.Where(a => RegraDescarga.Classificar(a) != TipoDescarga.ValvulaDescarga).ToList();
+            if (outros.Count > 0)
+            {
+                var principal = GerarArvore(cena with { Aparelhos = outros }, op);
+                segmentos.AddRange(principal.Segmentos); alertas.AddRange(principal.Alertas); tes.AddRange(principal.PontosDeTe);
+                registros.AddRange(principal.Registros);
+            }
+
+            for (int k = 0; k < vds.Count; k++)
+            {
+                var vd = vds[k];
+                var origem = cena.Origem;
+                if (origem is OrigemCena o)
+                {
+                    double l = Math.Sqrt(o.DirX * o.DirX + o.DirY * o.DirY);
+                    double dx = l < 0.05 ? 1 : o.DirX / l, dy = l < 0.05 ? 0 : o.DirY / l;
+                    double lado = op.AfastamentoColunasM * (k + 1) * (k % 2 == 0 ? 1 : -1);
+                    origem = o with { X = o.X - dy * lado, Y = o.Y + dx * lado };
+                }
+                var opVd = new OpcoesTracadoAF
+                {
+                    Cotas = op.Cotas, Roteamento = op.Roteamento, Sistema = op.Sistema,
+                    DiametroMm = Math.Max(op.DiametroMm, op.DiametroValvulaDescargaMm),
+                    OffsetLateralM = op.OffsetLateralM, OffsetCotaM = op.OffsetCotaM + op.DegrauCotaColunaM * (k + 1),
+                    DistanciaSaidaOrigemM = op.DistanciaSaidaOrigemM, EspacamentoMinimoPrumadasM = op.EspacamentoMinimoPrumadasM,
+                    ToleranciaMesmaParedeM = op.ToleranciaMesmaParedeM, AlinhamentoM = op.AlinhamentoM, LarguraMaximaUM = op.LarguraMaximaUM,
+                    FolgaObstaculoM = op.FolgaObstaculoM, AlcanceParedeM = op.AlcanceParedeM,
+                    ParedePorAparelho = op.ParedePorAparelho, DiametroValvulaDescargaMm = op.DiametroValvulaDescargaMm,
+                    AfastamentoColunasM = op.AfastamentoColunasM, DegrauCotaColunaM = op.DegrauCotaColunaM
+                };
+                var sub = GerarArvore(cena with { Aparelhos = new[] { vd }, Origem = origem }, opVd);
+
+                foreach (var s in sub.Segmentos)
+                    segmentos.Add(s with { Rotulo = s.Rotulo.Replace(op.Sistema + " - ", "Descarga exclusiva - ", StringComparison.Ordinal) });
+                foreach (var a in sub.Alertas.Where(a => !a.StartsWith("Plano horizontal", StringComparison.Ordinal))) alertas.Add(a);
+
+                var reg = PontoDoRegistro(sub.Segmentos);
+                if (reg != null) registros.Add(new RegistroPlano($"Registro de gaveta exclusivo - {vd.Nome}", "gaveta", reg, vd.Id));
+                else alertas.Add($"'{vd.Nome}': coluna curta demais para o registro de gaveta exclusivo; insira-o manualmente.");
+
+                alertas.Add($"NBR 5626: '{vd.Nome}' (válvula de descarga) tem coluna exclusiva DN {opVd.DiametroMm.ToString("F0", PtBr)} mm, sem dividir tubo com outros pontos. " +
+                            (cena.Origem == null ? "Sem origem informada: ligue a coluna ao barrilete/reservatório." : "Ela parte ao lado da origem: ligue-a ao barrilete por registro de gaveta próprio."));
+            }
+
+            int caixas = outros.Count(a => RegraDescarga.Classificar(a) == TipoDescarga.CaixaAcoplada);
+            if (caixas > 0) alertas.Add($"{caixas} bacia(s) com caixa acoplada seguem no ramal compartilhado (peso 0,3; DN mínimo {RegraDescarga.DnMinimoCaixaMm:F0} mm).");
+            alertas.Add($"{vds.Count} coluna(s) exclusiva(s) de válvula de descarga + {outros.Count} aparelho(s) em ramal compartilhado.");
+            return new PlanoDeTracado(segmentos, alertas, tes, null, registros);
+        }
+
+        /// <summary>Primeiro trecho horizontal com 0,30 m ou mais: o registro vai a 25% dele (mínimo 0,10 m do início).</summary>
+        private static Ponto3? PontoDoRegistro(IReadOnlyList<SegmentoTracado> segs)
+        {
+            foreach (var s in segs)
+                for (int i = 1; i < s.Pontos.Count; i++)
+                {
+                    var a = s.Pontos[i - 1]; var b = s.Pontos[i];
+                    if (Math.Abs(a.Z - b.Z) > 1e-6) continue;
+                    double len = Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
+                    if (len < 0.30) continue;
+                    double t = Math.Max(0.25, 0.10 / len);
+                    return new Ponto3(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t, a.Z);
+                }
+            return null;
+        }
+
+        private static PlanoDeTracado GerarArvore(CenaHidraulica cena, OpcoesTracadoAF op)
+        {
             var alertas = new List<string>();
 
             // ---------- 1) snapping perpendicular

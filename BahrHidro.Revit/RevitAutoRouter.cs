@@ -325,6 +325,9 @@ namespace BahrHidro.Revit
                 alvosPlano.Add(new AlvoRamalAF(i.ToString(CultureInfo.InvariantCulture), lp.U, lp.V, dirU, dirV));
             }
 
+            if (!aguaQuente && activePoints.Any(pt => RegraDescarga.Classificar(pt.FixtureCategory, pt.Name) == TipoDescarga.ValvulaDescarga))
+                logs.Add("[NBR 5626][Aviso] O motor anterior não separa a coluna da válvula de descarga: bacias com válvula podem ter dividido tubo com outros pontos. Use o motor novo (padrão) ou corrija manualmente.");
+
             Ponto2? origemLocal = supplyInfo.HasValue ? ParaLocalFt(supplyInfo.Value.Origin.X, supplyInfo.Value.Origin.Y) : null;
             var plano = PlanejadorRamaisAguaFria.Planejar(alvosPlano, origemLocal,
                 new OpcoesPlanejamentoAF { OffsetLateralM = aguaQuente ? 0.15 : 0.0 });
@@ -752,7 +755,8 @@ namespace BahrHidro.Revit
             {
                 tx.Start();
 
-                GarantirConexoesPossiveis(doc, ref pipeTypeId, systemTypeId, baseLevel.Id, diameterFeet, request);
+                var avisoTubo = GarantirConexoesPossiveis(doc, ref pipeTypeId, systemTypeId, baseLevel.Id, diameterFeet, request);
+                if (avisoTubo != null) logs.Add(avisoTubo);
 
                 var obra = ConstrutorRedeRevit.Construir(doc, plano, systemTypeId, pipeTypeId, baseLevel.Id, (seg, idx, tubo) =>
                 {
@@ -810,6 +814,20 @@ namespace BahrHidro.Revit
                         }
                     }
 
+                    // NBR 5626: registro de gaveta exclusivo na coluna de cada válvula de descarga
+                    foreach (var reg in plano.Registros.Where(r => r.Tipo == "gaveta"))
+                    {
+                        XYZ alvoReg = Pt(reg.Ponto);
+                        Pipe? tuboReg = obra.Tubos.Where(tb => tb.IsValidObject && tb.Location is LocationCurve lcr && lcr.Curve.Distance(alvoReg) < 0.02)
+                            .FirstOrDefault();
+                        if (tuboReg != null && TryInsertValveOnPipe(doc, tuboReg, alvoReg, baseLevel, preferPressureValve: false, out string nomeReg))
+                        {
+                            conexoes++;
+                            logs.Add($"[NBR 5626] {reg.Rotulo}: '{nomeReg}' inserido.");
+                        }
+                        else logs.Add($"[Aviso] {reg.Rotulo}: não foi possível inserir o registro automaticamente; insira-o na coluna indicada.");
+                    }
+
                     var raiz = plano.Segmentos[0].Pontos[^1];
                     XYZ raizFt = Pt(raiz);
                     Pipe? primeiro = obra.Tubos
@@ -841,8 +859,9 @@ namespace BahrHidro.Revit
         }
 
         /// <summary>Teste prévio: o Revit cria joelho e tê para este tipo e diâmetro? Tenta outros tipos prontos antes de desistir.</summary>
-        private static void GarantirConexoesPossiveis(Document doc, ref ElementId pipeTypeId, ElementId systemTypeId, ElementId levelId, double diameterFeet, RevitAutoRoutingRequest request)
+        private static string? GarantirConexoesPossiveis(Document doc, ref ElementId pipeTypeId, ElementId systemTypeId, ElementId levelId, double diameterFeet, RevitAutoRoutingRequest request)
         {
+            var escolhidoInicial = pipeTypeId;
             var teste = PipeFittingAutoConnector.VerificarConexoes(doc, pipeTypeId, systemTypeId, levelId, diameterFeet);
             if (!teste.Ok)
             {
@@ -859,6 +878,9 @@ namespace BahrHidro.Revit
                     "Sem essas peças o traçado ficaria com tubos soltos ou em canto vivo, por isso nada foi criado.\n" +
                     "Confira, nas Preferências de Roteamento do tipo de tubo, se há joelho e tê/derivação cadastrados para esse diâmetro " +
                     "e se as famílias correspondentes estão carregadas no projeto.");
+            return pipeTypeId != escolhidoInicial
+                ? $"[Tubo] O tipo escolhido '{doc.GetElement(escolhidoInicial)?.Name}' não cria joelho/tê; foi usado '{doc.GetElement(pipeTypeId)?.Name}'. Complete as Preferências de Roteamento do tipo escolhido (Catálogo de Joelhos)."
+                : null;
         }
 
         private static Connector? ConectorQuenteDoAparelho(FamilyInstance fi)
@@ -909,7 +931,8 @@ namespace BahrHidro.Revit
             {
                 tx.Start();
                 if (simbolo != null && !simbolo.IsActive) simbolo.Activate();
-                GarantirConexoesPossiveis(doc, ref pipeTypeId, systemTypeId, baseLevel.Id, UnitUtils.ConvertToInternalUnits(100.0, UnitTypeId.Millimeters), request);
+                var avisoTubo = GarantirConexoesPossiveis(doc, ref pipeTypeId, systemTypeId, baseLevel.Id, UnitUtils.ConvertToInternalUnits(100.0, UnitTypeId.Millimeters), request);
+                if (avisoTubo != null) logs.Add(avisoTubo);
 
                 var obra = ConstrutorRedeRevit.Construir(doc, plano, systemTypeId, pipeTypeId, baseLevel.Id, (seg, idx, tubo) =>
                     seg.AparelhoId != null && idx == 0 && idParaPonto.TryGetValue(seg.AparelhoId, out var pt)

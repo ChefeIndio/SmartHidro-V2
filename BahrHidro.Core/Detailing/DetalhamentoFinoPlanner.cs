@@ -27,6 +27,23 @@ namespace BahrHidro.Core.Detailing
         public double Width => Math.Max(0.15, MaxX - MinX);
         public double Height => Math.Max(0.08, MaxY - MinY);
 
+        /// <summary>O retângulo (já deslocado) toca o segmento 2D? Liang–Barsky, com folga em volta do retângulo.</summary>
+        public bool IntersectsSegmento(Segmento2D seg, double margin = 0.02)
+        {
+            double x0 = MinX + OffsetX - margin, x1 = MaxX + OffsetX + margin, y0 = MinY + OffsetY - margin, y1 = MaxY + OffsetY + margin;
+            double dx = seg.X2 - seg.X1, dy = seg.Y2 - seg.Y1, t0 = 0, t1 = 1;
+            double[] p = { -dx, dx, -dy, dy };
+            double[] q = { seg.X1 - x0, x1 - seg.X1, seg.Y1 - y0, y1 - seg.Y1 };
+            for (int i = 0; i < 4; i++)
+            {
+                if (Math.Abs(p[i]) < 1e-12) { if (q[i] < 0) return false; continue; }
+                double t = q[i] / p[i];
+                if (p[i] < 0) { if (t > t1) return false; if (t > t0) t0 = t; }
+                else { if (t < t0) return false; if (t < t1) t1 = t; }
+            }
+            return true;
+        }
+
         public bool Intersects(TagBox2D other, double margin = 0.04)
         {
             return !(MaxX + OffsetX + margin < other.MinX + other.OffsetX ||
@@ -35,6 +52,9 @@ namespace BahrHidro.Core.Detailing
                      MinY + OffsetY - margin > other.MaxY + other.OffsetY);
         }
     }
+
+    /// <summary>Segmento de tubo projetado na vista (mesma unidade das caixas de etiqueta): obstáculo para as etiquetas.</summary>
+    public readonly record struct Segmento2D(double X1, double Y1, double X2, double Y2);
 
     public readonly struct SistemaCorABNT
     {
@@ -63,8 +83,16 @@ namespace BahrHidro.Core.Detailing
         {
             // Classificação por palavras inteiras (antes: Contains("es") transformava
             // "Domestic Cold Water" e "Água Fria Residencial" em esgoto).
+            if (EhDescargaExclusiva(nomeSistemaOuClassificacao)) return CorDescargaExclusiva;
             return ObterCorSistemaABNT(SistemaHidraulicoClassifier.ClassificarPorNome(nomeSistemaOuClassificacao));
         }
+
+        /// <summary>Cor normativa da coluna exclusiva da válvula de descarga (NBR 5626): azul-marinho, distinta da água fria.</summary>
+        public static readonly SistemaCorABNT CorDescargaExclusiva = new("DE", 0, 51, 153, 6);
+
+        public static bool EhDescargaExclusiva(string? nome) =>
+            !string.IsNullOrWhiteSpace(nome) &&
+            (nome.Contains("descarga", StringComparison.OrdinalIgnoreCase) || nome.Contains("flush", StringComparison.OrdinalIgnoreCase));
 
         /// <summary>
         /// Sobrecarga preferencial: a camada Revit resolve a disciplina pela
@@ -83,8 +111,15 @@ namespace BahrHidro.Core.Detailing
         /// <summary>
         /// Resolve colisões 2D entre etiquetas testando deslocamentos em espiral/quadrantes (em pés do Revit).
         /// </summary>
-        public static int ResolverColisoes(IList<TagBox2D> caixas)
+        public static int ResolverColisoes(IList<TagBox2D> caixas) => ResolverColisoes(caixas, Array.Empty<Segmento2D>());
+
+        /// <summary>
+        /// Igual à anterior, mas a etiqueta também sai de cima dos tubos: cada deslocamento candidato é recusado se o retângulo
+        /// tocar outra etiqueta já colocada ou qualquer segmento de tubo da vista.
+        /// </summary>
+        public static int ResolverColisoes(IList<TagBox2D> caixas, IReadOnlyList<Segmento2D> tubos)
         {
+            tubos ??= Array.Empty<Segmento2D>();
             int movidas = 0;
             var colocadas = new List<TagBox2D>();
 
@@ -108,7 +143,7 @@ namespace BahrHidro.Core.Detailing
 
             foreach (var atual in ordenadas)
             {
-                bool colideInicial = colocadas.Any(c => atual.Intersects(c));
+                bool colideInicial = colocadas.Any(c => atual.Intersects(c)) || tubos.Any(t => atual.IntersectsSegmento(t));
                 if (!colideInicial)
                 {
                     colocadas.Add(atual);
@@ -126,7 +161,7 @@ namespace BahrHidro.Core.Detailing
                         atual.OffsetX = dx * stepX * anel;
                         atual.OffsetY = dy * stepY * anel;
 
-                        if (!colocadas.Any(c => atual.Intersects(c)))
+                        if (!colocadas.Any(c => atual.Intersects(c)) && !tubos.Any(t => atual.IntersectsSegmento(t)))
                         {
                             encontrou = true;
                             movidas++;

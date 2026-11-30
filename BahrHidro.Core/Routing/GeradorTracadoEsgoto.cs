@@ -183,6 +183,9 @@ namespace BahrHidro.Core.Routing
             if (op.Junção45M > 0 && passada1 != null)
                 polis = Aplicar45(polis, passada1, raiz, op.Junção45M, alertas, rotulo);
 
+            if (op.Junção45M > 0)
+                polis = Chanfrar90(polis, op.Junção45M);
+
             var final = Montar(polis, ramos.Select(r => r.TerminalId).ToList(), raiz, terms);
             if (final == null) return null;
 
@@ -207,6 +210,40 @@ namespace BahrHidro.Core.Routing
             }
             return final;
         }
+
+        /// <summary>
+        /// NBR 8160: mudança de direção horizontal com duas curvas de 45° (nunca joelho de 90°). Cada canto de 90° vira uma diagonal
+        /// de 45°; só é feito quando as duas pernas têm 2d ou mais e nenhuma ponta de ramo (junção/terminal) cai a menos de d do canto.
+        /// </summary>
+        private static List<List<Ponto2>> Chanfrar90(List<List<Ponto2>> polis, double d)
+        {
+            var pontas = polis.SelectMany(p => p.Count == 0 ? Array.Empty<Ponto2>() : new[] { p[0], p[^1] }).ToList();
+            var saida = new List<List<Ponto2>>();
+            foreach (var p in polis)
+            {
+                var r = new List<Ponto2> { p[0] };
+                for (int i = 1; i < p.Count - 1; i++)
+                {
+                    var a = p[i - 1]; var c = p[i]; var b = p[i + 1];
+                    double ux = c.U - a.U, uy = c.V - a.V, vx = b.U - c.U, vy = b.V - c.V;
+                    double lu = Math.Sqrt(ux * ux + uy * uy), lv = Math.Sqrt(vx * vx + vy * vy);
+                    bool reto90 = lu > 1e-6 && lv > 1e-6 && Math.Abs(ux * vx + uy * vy) < 1e-6 * lu * lv;
+                    bool cabe = lu >= 2 * d - 1e-9 && lv >= 2 * d - 1e-9;
+                    bool livre = !pontas.Any(q => !Igual(q, a) && !Igual(q, b) && !Igual(q, c) && (Perto(q, c, d)));
+                    if (reto90 && cabe && livre)
+                    {
+                        r.Add(new Ponto2(c.U - ux / lu * d, c.V - uy / lu * d));
+                        r.Add(new Ponto2(c.U + vx / lv * d, c.V + vy / lv * d));
+                    }
+                    else r.Add(c);
+                }
+                if (p.Count > 1) r.Add(p[^1]);
+                saida.Add(r);
+            }
+            return saida;
+        }
+
+        private static bool Perto(Ponto2 q, Ponto2 c, double d) => Math.Abs(q.U - c.U) < d - 1e-9 && Math.Abs(q.V - c.V) < d - 1e-9;
 
         /// <summary>Insere as junções nos hospedeiros, monta o grafo e calcula pai/distância a partir da raiz.</summary>
         private static ArvoreResolvida? Montar(List<List<Ponto2>> polis, List<string> ids, Ponto2 raiz, List<Terminal> terms)

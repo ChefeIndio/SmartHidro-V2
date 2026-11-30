@@ -182,6 +182,9 @@
                     <Button Style="{StaticResource QuickChipButton}" Click="AbrirCatalogo_Click">
                         <TextBlock Text="📏 Catálogo de Tubos" Foreground="#F28C38" />
                     </Button>
+                    <Button Style="{StaticResource QuickChipButton}" ToolTip="Ver os tipos de tubo já carregados no Revit (Amanco, Tigre…)" Click="AbrirTubosDoProjeto_Click">
+                        <TextBlock Text="🧵 Tubos do Projeto" Foreground="#F28C38" />
+                    </Button>
                     <Button Style="{StaticResource QuickChipButton}" ToolTip="Escolher o joelho usado pelo tipo de tubo" Click="AbrirCatalogoJoelhos_Click">
                         <TextBlock Text="🔩 Catálogo de Joelhos" Foreground="#F28C38" />
                     </Button>
@@ -631,7 +634,7 @@
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Grid.Column="0">
                                                 <TextBlock Text="Tipo de Tubo (Pipe Type)" FontWeight="SemiBold" Margin="0,0,0,4" />
-                                                <ComboBox x:Name="TracadoPipeTypeComboBox" DisplayMemberPath="Name" SelectedValuePath="Id" Padding="6" />
+                                                <ComboBox x:Name="TracadoPipeTypeComboBox" DisplayMemberPath="Name" SelectedValuePath="Id" Padding="6" DropDownOpened="TracadoPipeTypeComboBox_DropDownOpened" />
                                             </StackPanel>
                                             <StackPanel Grid.Column="2">
                                                 <TextBlock Text="Bitola Inicial (mm)" FontWeight="SemiBold" Margin="0,0,0,4" />

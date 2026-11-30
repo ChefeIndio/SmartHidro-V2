@@ -400,6 +400,45 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
             _ => nomeEnum
         };
 
+        private void AbrirTubosDoProjeto_Click(object sender, RoutedEventArgs e)
+        {
+            if (_revitBridge == null)
+            {
+                MessageBox.Show("A lista de tubos do projeto precisa do Revit aberto com o projeto carregado.", "Smart Hidro — Tubos do Projeto", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            new TubosDoProjetoWindow(_revitBridge, SelecionarTuboNoTracadoAsync) { Owner = this }.ShowDialog();
+        }
+
+        /// <summary>Seleciona no traçado o mesmo PipeType escolhido na lista (o Id segue direto para o construtor da rede).</summary>
+        private async Task SelecionarTuboNoTracadoAsync(BahrHidro.Core.Catalog.TuboExistenteUi tubo)
+        {
+            if (!(TracadoPipeTypeComboBox.ItemsSource is IEnumerable<RevitLookupItem> atuais) || !atuais.Any(p => p.Id == tubo.Id))
+                await CarregarOpcoesTemplateTracado();
+            TracadoPipeTypeComboBox.SelectedValue = tubo.Id;
+            if (TracadoPipeTypeComboBox.SelectedValue is not long)
+                throw new InvalidOperationException($"O tipo '{tubo.Nome}' não está mais no projeto aberto. Atualize a lista.");
+            var perfil = OfficeProfileManager.Load();
+            perfil.PreferredPipeTypeName = tubo.Nome;
+            OfficeProfileManager.Save(perfil);
+        }
+
+        private async void TracadoPipeTypeComboBox_DropDownOpened(object? sender, EventArgs e)
+        {
+            // recarrega ao abrir: tubos carregados no Revit depois da primeira leitura passam a aparecer
+            if (_revitBridge == null) return;
+            try
+            {
+                long? selecionado = TracadoPipeTypeComboBox.SelectedValue as long?;
+                var opts = await _revitBridge.GetRoutingTemplateOptions();
+                var atuais = (TracadoPipeTypeComboBox.ItemsSource as IEnumerable<RevitLookupItem>)?.Select(p => p.Id).ToHashSet() ?? new HashSet<long>();
+                if (opts.PipeTypes.Count == atuais.Count && opts.PipeTypes.All(p => atuais.Contains(p.Id))) return;
+                TracadoPipeTypeComboBox.ItemsSource = opts.PipeTypes;
+                if (selecionado.HasValue) TracadoPipeTypeComboBox.SelectedValue = selecionado.Value;
+            }
+            catch (Exception ex) { System.Diagnostics.Trace.TraceWarning("Atualizar tipos de tubo: " + ex.Message); }
+        }
+
         private void AbrirCatalogoJoelhos_Click(object sender, RoutedEventArgs e)
         {
             if (_revitBridge == null)

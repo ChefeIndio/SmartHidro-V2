@@ -46,10 +46,14 @@ namespace BahrHidro.Core.Routing
     /// <summary>Caixa sifonada: o Construtor insere a família no Topo e liga as entradas/saída nos pontos dados.</summary>
     public sealed record CaixaSifonadaPlano(string Id, Ponto3 Topo, Ponto3 Entrada, Ponto3 Saida, double DnSaidaMm, IReadOnlyList<string> AparelhoIds);
 
-    public sealed record PlanoDeTracado(IReadOnlyList<SegmentoTracado> Segmentos, IReadOnlyList<string> Alertas, IReadOnlyList<Ponto3>? Tes = null, IReadOnlyList<CaixaSifonadaPlano>? Caixas = null)
+    /// <summary>Registro a inserir no tubo: Tipo = "gaveta" ou "pressao". AparelhoId liga o registro à coluna exclusiva do aparelho.</summary>
+    public sealed record RegistroPlano(string Rotulo, string Tipo, Ponto3 Ponto, string? AparelhoId = null);
+
+    public sealed record PlanoDeTracado(IReadOnlyList<SegmentoTracado> Segmentos, IReadOnlyList<string> Alertas, IReadOnlyList<Ponto3>? Tes = null, IReadOnlyList<CaixaSifonadaPlano>? Caixas = null, IReadOnlyList<RegistroPlano>? RegistrosAuto = null)
     {
         /// <summary>Pontos onde três trechos se encontram (tê): o Construtor cria o tê aqui.</summary>
         public IReadOnlyList<Ponto3> PontosDeTe => Tes ?? Array.Empty<Ponto3>();
+        public IReadOnlyList<RegistroPlano> Registros => RegistrosAuto ?? Array.Empty<RegistroPlano>();
         public IReadOnlyList<CaixaSifonadaPlano> CaixasSifonadas => Caixas ?? Array.Empty<CaixaSifonadaPlano>();
         public double ComprimentoTotalM
         {

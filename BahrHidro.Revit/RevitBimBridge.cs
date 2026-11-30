@@ -390,6 +390,16 @@ namespace BahrHidro.Revit
             });
         }
 
+        public Task<List<BahrHidro.Core.Catalog.TuboExistenteUi>> ListarTubosDoProjeto()
+        {
+            return _runner.RunAsync(uiApp =>
+            {
+                _uidoc = uiApp.ActiveUIDocument ?? throw new InvalidOperationException("Nenhum projeto aberto no Revit.");
+                _doc = _uidoc.Document;
+                return CatalogoExistenteRevitService.ListarTubosDoProjeto(_doc);
+            });
+        }
+
         public Task<List<RevitJoelhoInfo>> ListarJoelhosDoProjeto()
         {
             return _runner.RunAsync(uiApp =>

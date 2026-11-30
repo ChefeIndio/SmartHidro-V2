@@ -75,6 +75,15 @@ namespace BahrHidro.Revit
             using var tx = SmartHidroTransacoes.Criar(doc, "Smart Hidro - Detalhamento Fino Executivo ABNT");
             tx.Start();
 
+            // Vista 3D ativa: fluxo único do isométrico executivo (câmera, hierarquia gráfica, tags com anti-colisão, cotas).
+            if (activeView is View3D vista3d && !vista3d.IsTemplate)
+            {
+                var r3d = IsometricoExecutivoService.RefinarVistaIsometricaDetalhado(doc, vista3d, null);
+                tx.Commit();
+                return $"Isométrico executivo: vista {(r3d.Travada ? "travada" : "não travada")} (quadrante {r3d.Quadrante}), {r3d.TagsInseridas} tag(s), {r3d.CotasInseridas} cota(s) de elevação." +
+                       (string.IsNullOrEmpty(r3d.Aviso) ? string.Empty : $" Aviso: {r3d.Aviso}");
+            }
+
             // ------------------------------------------------------------------
             // 1. PADRÃO GRÁFICO EXECUTIVO ABNT (CORES POR SISTEMA + MEIO-TOM)
             // ------------------------------------------------------------------
@@ -225,7 +234,14 @@ namespace BahrHidro.Revit
                     });
                 }
 
-                tagsReposicionadas = DetalhamentoFinoPlanner.ResolverColisoes(caixas);
+                var segmentosTubos = new List<Segmento2D>();
+                foreach (var tubo in new FilteredElementCollector(doc, activeView.Id).OfClass(typeof(Pipe)).Cast<Pipe>())
+                {
+                    if (tubo.Location is not LocationCurve lcTubo || lcTubo.Curve == null) continue;
+                    XYZ pa = lcTubo.Curve.GetEndPoint(0), pb = lcTubo.Curve.GetEndPoint(1);
+                    segmentosTubos.Add(new Segmento2D(pa.DotProduct(rightDir), pa.DotProduct(upDir), pb.DotProduct(rightDir), pb.DotProduct(upDir)));
+                }
+                tagsReposicionadas = DetalhamentoFinoPlanner.ResolverColisoes(caixas, segmentosTubos);
 
                 foreach (var cx in caixas)
                 {

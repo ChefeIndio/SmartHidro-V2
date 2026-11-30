@@ -134,4 +134,25 @@ public class TracadoEsgotoTests
         Assert.Contains(pontas, pt => Math.Abs(pt.Z - cx.Saida.Z) < 1e-6);
         Assert.True(pontas.Count >= 2);
     }
+
+    [Fact]
+    public void Mudanca_De_Direcao_Horizontal_Nunca_E_Joelho_De_90()
+    {
+        // vaso longe do tubo de queda em x e y: o caminho tem pelo menos uma mudança de direção
+        var fx = new List<AparelhoCena> { Fx("vaso", "Vaso sanitário", "Vaso sanitário", 5.0, 3.5) };
+        var cena = new CenaHidraulica(fx, Sala(), new List<ObstaculoCena>(), 0.0, 2.7, new OrigemCena("Queda", 0.3, 0.6, -0.2, 1, 0));
+        var p = GeradorTracadoEsgoto.Gerar(cena);
+        foreach (var s in p.Segmentos)
+            for (int i = 2; i < s.Pontos.Count; i++)
+            {
+                var a = s.Pontos[i - 2]; var b = s.Pontos[i - 1]; var c = s.Pontos[i];
+                double ux = b.X - a.X, uy = b.Y - a.Y, vx = c.X - b.X, vy = c.Y - b.Y;
+                double lu = Math.Sqrt(ux * ux + uy * uy), lv = Math.Sqrt(vx * vx + vy * vy);
+                if (lu < 1e-6 || lv < 1e-6) continue;
+                double cos = (ux * vx + uy * vy) / (lu * lv);
+                Assert.False(Math.Abs(cos) < 1e-6, $"joelho de 90° horizontal em '{s.Rotulo}'");
+            }
+        Assert.Contains(p.Segmentos, s => Enumerable.Range(1, s.Pontos.Count - 1).Any(i =>
+            Math.Abs(Math.Abs(s.Pontos[i].X - s.Pontos[i - 1].X) - Math.Abs(s.Pontos[i].Y - s.Pontos[i - 1].Y)) < 1e-4 && Math.Abs(s.Pontos[i].X - s.Pontos[i - 1].X) > 1e-6));
+    }
 }

@@ -533,7 +533,7 @@ namespace BahrHidro.Revit
             return limpo.Length > 45 ? limpo[..45].Trim() : limpo;
         }
 
-        public sealed record RefinoIsometricoResultado(bool Travada, int TagsInseridas, string Aviso);
+        public sealed record RefinoIsometricoResultado(bool Travada, int TagsInseridas, string Aviso, int CotasInseridas = 0, string Quadrante = "");
 
         public static string RefinarVistaIsometrica(Document doc, View3D view3d, IList<Element>? elementosSetor = null)
         {
@@ -561,7 +561,7 @@ namespace BahrHidro.Revit
                         e.Category?.Id.Value == (long)BuiltInCategory.OST_PlumbingFixtures)
                     .ToList();
 
-            BoundingBoxXYZ? sectorBox = CalcularCaixaSetor(alvos, margemPes: 1.8);
+            BoundingBoxXYZ? sectorBox = CalcularCaixaSetor(alvos, margemPes: IsometricoExecutivoVisual.FolgaPes);
 
             try { view3d.Discipline = ViewDiscipline.Plumbing; } catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
             try { view3d.DetailLevel = ViewDetailLevel.Fine; } catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
@@ -621,6 +621,16 @@ namespace BahrHidro.Revit
                 try { view3d.SetElementOverrides(el.Id, ogs); } catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
             }
 
+            // Hierarquia executiva: arquitetura/louças em meio-tom + 65% de transparência, rede opaca; coluna exclusiva de VD em cor própria.
+            try
+            {
+                IsometricoExecutivoVisual.AplicarHierarquia(doc, view3d);
+                IsometricoExecutivoVisual.AplicarCorDescargaExclusiva(view3d, alvos);
+            }
+            catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
+
+            string quadrante = string.Empty;
+
             // ---------------------------------------------------------------------------------
             // Auditoria C7: os vetores anteriores (forward = (-1, 1, -0,85), up = (-1, 1, 1,35))
             // formavam 74,7° entre si. ViewOrientation3D exige vetores perpendiculares e lançava
@@ -634,10 +644,23 @@ namespace BahrHidro.Revit
                     if (view3d.IsLocked) view3d.Unlock(); // vista reaproveitada: destrava para reorientar
 
                     XYZ center = (sectorBox.Min + sectorBox.Max) * 0.5;
-                    var (f, u) = IsometricCameraMath.Calcular(IsometricCameraMath.ForwardPadrao);
+                    // Câmera anti-obstrução: 4 quadrantes avaliados contra as normais das paredes hospedeiras (Core, testado).
+                    var trechosIso = IsometricoExecutivoVisual.ExtrairTrechos(doc, alvos);
+                    Vetor3 f, u;
+                    if (trechosIso.Count > 0)
+                    {
+                        var escolha = IsometricCameraSelector.Escolher(trechosIso);
+                        f = escolha.Forward; u = escolha.Up; quadrante = escolha.Quadrante.ToString();
+                    }
+                    else
+                    {
+                        (f, u) = IsometricCameraMath.Calcular(IsometricCameraMath.ForwardPadrao);
+                        quadrante = "SE";
+                    }
                     XYZ forward = new XYZ(f.X, f.Y, f.Z);
                     XYZ up = new XYZ(u.X, u.Y, u.Z);
-                    XYZ eye = center - forward.Multiply(22.0);
+                    double diag = (sectorBox.Max - sectorBox.Min).GetLength();
+                    XYZ eye = center - forward.Multiply(Math.Max(22.0, diag * 1.5));
 
                     view3d.SetOrientation(new ViewOrientation3D(eye, up, forward));
 
@@ -658,62 +681,31 @@ namespace BahrHidro.Revit
 
             doc.Regenerate();
 
-            int tagsInseridas = 0;
-            int falhasTag = 0;
-            string ultimaFalhaTag = string.Empty;
-            bool temEtiquetaDeTubo = new FilteredElementCollector(doc)
-                .OfClass(typeof(FamilySymbol))
-                .OfCategory(BuiltInCategory.OST_PipeTags)
-                .Any();
-
-            if (view3d.IsLocked && !temEtiquetaDeTubo)
+            int tagsInseridas = 0, cotasInseridas = 0;
+            if (view3d.IsLocked)
             {
-                aviso = "nenhuma família de Etiqueta de Tubo carregada no projeto — carregue uma para gerar tags 3D";
-            }
-            else if (view3d.IsLocked)
-            {
-                var existingTaggedIds = new HashSet<long>(
-                    new FilteredElementCollector(doc, view3d.Id)
-                        .OfClass(typeof(IndependentTag))
-                        .Cast<IndependentTag>()
-                        .SelectMany(t => t.GetTaggedLocalElementIds())
-                        .Select(id => id.Value));
-
-                foreach (var pipe in alvos.OfType<Pipe>())
+                bool temEtiquetaDeTubo = new FilteredElementCollector(doc)
+                    .OfClass(typeof(FamilySymbol))
+                    .OfCategory(BuiltInCategory.OST_PipeTags)
+                    .Any();
+                try
                 {
-                    if (existingTaggedIds.Contains(pipe.Id.Value)) continue;
-                    if (pipe.Location is not LocationCurve lc) continue;
-                    if (lc.Curve.Length < 0.65) continue;
-
-                    XYZ mid = lc.Curve.Evaluate(0.5, true);
-                    try
-                    {
-                        var tag = IndependentTag.Create(
-                            doc,
-                            view3d.Id,
-                            new Reference(pipe),
-                            true,
-                            TagMode.TM_ADDBY_CATEGORY,
-                            TagOrientation.Horizontal,
-                            mid);
-                        if (tag != null)
-                        {
-                            tag.TagHeadPosition = mid + new XYZ(0.35, 0.35, 0.45);
-                            tagsInseridas++;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        falhasTag++;
-                        ultimaFalhaTag = ex.Message;
-                    }
+                    var anot = IsometricoExecutivoVisual.Anotar(doc, view3d, alvos, temEtiquetaDeTubo);
+                    tagsInseridas = anot.Tags;
+                    cotasInseridas = anot.Cotas;
+                    var avisos = new List<string>();
+                    if (!temEtiquetaDeTubo) avisos.Add("nenhuma família de Etiqueta de Tubo carregada no projeto — carregue uma para gerar tags 3D");
+                    if (anot.FalhasTag > 0) avisos.Add($"{anot.FalhasTag} tag(s) não inserida(s): {anot.UltimaFalha}");
+                    if (anot.FalhasCota > 0) avisos.Add($"{anot.FalhasCota} cota(s) de elevação não inserida(s) (sem referência de geometria)");
+                    if (avisos.Count > 0) aviso = string.Join("; ", avisos);
                 }
-
-                if (falhasTag > 0)
-                    aviso = $"{falhasTag} tag(s) não inserida(s): {ultimaFalhaTag}";
+                catch (Exception ex)
+                {
+                    aviso = $"falha nas anotações: {ex.Message}";
+                }
             }
 
-            return new RefinoIsometricoResultado(view3d.IsLocked, tagsInseridas, aviso);
+            return new RefinoIsometricoResultado(view3d.IsLocked, tagsInseridas, aviso, cotasInseridas, quadrante);
         }
 
         private static readonly BuiltInCategory[] CategoriasFiltroSistema =

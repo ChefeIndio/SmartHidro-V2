@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -68,6 +68,21 @@ namespace BahrHidro.Revit
                 _externalEvent.Raise();
                 return "Sincronizando catálogos de tubos no projeto ativo do Revit...";
             };
+        }
+
+        /// <summary>Todos os PipeType do projeto, mapeados para a interface (fabricante, material, sistema e se já têm joelho/tê).</summary>
+        public static List<TuboExistenteUi> ListarTubosDoProjeto(Document doc)
+        {
+            var dtos = new List<PipeTypeExistenteDto>();
+            foreach (PipeType pt in new FilteredElementCollector(doc).OfClass(typeof(PipeType)).Cast<PipeType>())
+            {
+                string desc = "";
+                try { desc = pt.get_Parameter(BuiltInParameter.ALL_MODEL_DESCRIPTION)?.AsString() ?? ""; } catch (System.Exception ex) { RelatorioOperacao.Registrar(ex, "Descrição do tipo de tubo"); }
+                bool pronto = false;
+                try { pronto = global::BahrHidro.Revit.PipeRoutingProfileService.PipeTypeEstaPronto(pt); } catch (System.Exception ex) { RelatorioOperacao.Registrar(ex, "Verificar tipo de tubo"); }
+                dtos.Add(new PipeTypeExistenteDto(pt.Id.Value, pt.Name ?? "", pt.FamilyName ?? "", desc, pronto));
+            }
+            return TubosExistentesMapper.Mapear(dtos).ToList();
         }
 
         public static string ExecutarSincronizacaoTemplate(UIApplication uiApp, IList<CatalogoItemSyncDto> itens)

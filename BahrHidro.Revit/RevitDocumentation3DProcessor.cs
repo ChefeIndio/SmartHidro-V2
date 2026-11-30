@@ -107,36 +107,17 @@ namespace BahrHidro.Revit
                             iso.Scale = 25;
                             iso.DetailLevel = ViewDetailLevel.Fine;
                             iso.DisplayStyle = DisplayStyle.HLR;
-                            iso.IsSectionBoxActive = true;
-                            iso.SetSectionBox(box);
-
-                            if (iso.CanSaveOrientation())
-                                iso.SaveOrientationAndLock();
-
-                            // Etiqueta apenas quando não estiver montando prancha em lote para evitar recálculo gráfico
-                            if (!createAbntSheet)
+                            // Fluxo unificado (IsometricoExecutivoService): SectionBox 0,40 m, câmera anti-obstrução,
+                            // hierarquia gráfica, tags com linha de chamada/anti-colisão e cotas de elevação.
+                            // Com prancha em lote, só as tags/cotas são adiadas para evitar recálculo gráfico.
+                            try
                             {
-                                foreach (var p in zonePipes.Take(10))
-                                {
-                                    if (p.Location is LocationCurve lc && lc.Curve != null)
-                                    {
-                                        XYZ mid = lc.Curve.Evaluate(0.5, true);
-                                        try
-                                        {
-                                            IndependentTag.Create(
-                                                doc,
-                                                iso.Id,
-                                                new Reference(p),
-                                                false,
-                                                TagMode.TM_ADDBY_CATEGORY,
-                                                TagOrientation.Horizontal,
-                                                mid);
-                                            tagsPlaced++;
-                                        }
-                                        catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
-                                    }
-                                }
+                                var elementos = IsometricoExecutivoVisual.ElementosNaCaixa(doc, box);
+                                foreach (var p in zonePipes) if (!elementos.Any(e => e.Id == p.Id)) elementos.Add(p);
+                                var refino = IsometricoExecutivoService.RefinarVistaIsometricaDetalhado(doc, iso, elementos);
+                                if (!createAbntSheet) tagsPlaced += refino.TagsInseridas;
                             }
+                            catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
 
                             createdIso3DViews.Add(iso);
                             if (activeTargetId == ElementId.InvalidElementId)

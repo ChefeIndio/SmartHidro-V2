@@ -160,7 +160,7 @@ namespace BahrHidro.Revit
 
                     if (minX > maxX) continue;
 
-                    double marginFeet = UnitUtils.ConvertToInternalUnits(0.55, UnitTypeId.Meters);
+                    double marginFeet = IsometricoExecutivoVisual.FolgaPes;
                     var sectionBox = new BoundingBoxXYZ
                     {
                         Min = new XYZ(minX - marginFeet, minY - marginFeet, minZ - marginFeet),
@@ -183,54 +183,21 @@ namespace BahrHidro.Revit
                         isoView.Name = finalName;
                         isoView.Scale = 25;
                         isoView.DetailLevel = ViewDetailLevel.Fine;
-                        isoView.SetSectionBox(sectionBox);
-                        isoView.IsSectionBoxActive = true;
-
-                        if (isoView.CanSaveOrientation())
-                            isoView.SaveOrientationAndLock();
                     }
                     catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
 
                     viewsCreated++;
                     firstCreatedView ??= isoView;
 
-                    if (isoView.IsLocked)
+                    // Fluxo unificado: SectionBox 0,40 m, câmera anti-obstrução, meio-tom nas paredes, tags com anti-colisão e cotas.
+                    try
                     {
-                        foreach (var pipe in clusterPipes)
-                        {
-                            if (pipe.Location is not LocationCurve lc) continue;
-                            if (lc.Curve.Length < UnitUtils.ConvertToInternalUnits(0.15, UnitTypeId.Meters)) continue;
-
-                            XYZ midPt = lc.Curve.Evaluate(0.5, normalized: true);
-                            XYZ tagPos = midPt + new XYZ(
-                                UnitUtils.ConvertToInternalUnits(0.14, UnitTypeId.Meters),
-                                UnitUtils.ConvertToInternalUnits(0.14, UnitTypeId.Meters),
-                                UnitUtils.ConvertToInternalUnits(0.10, UnitTypeId.Meters));
-
-                            try
-                            {
-                                IndependentTag.Create(
-                                    doc,
-                                    isoView.Id,
-                                    new Reference(pipe),
-                                    addLeader: true,
-                                    TagMode.TM_ADDBY_CATEGORY,
-                                    TagOrientation.Horizontal,
-                                    tagPos);
-
-                                totalTagsPlaced++;
-
-                                string comment = SmartHidroStorage.LerIdentidade(pipe);
-                                if (comment.Contains("|H=", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    XYZ bendPt = midPt + new XYZ(0.25, 0.25, 0.20);
-                                    XYZ endPt = bendPt + new XYZ(0.35, 0, 0);
-                                    doc.Create.NewSpotElevation(isoView, new Reference(pipe), midPt, bendPt, endPt, midPt, hasLeader: true);
-                                }
-                            }
-                            catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
-                        }
+                        var elementos = IsometricoExecutivoVisual.ElementosNaCaixa(doc, sectionBox);
+                        foreach (var p in clusterPipes) if (!elementos.Any(e => e.Id == p.Id)) elementos.Add(p);
+                        var refino = IsometricoExecutivoService.RefinarVistaIsometricaDetalhado(doc, isoView, elementos);
+                        totalTagsPlaced += refino.TagsInseridas;
                     }
+                    catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
                 }
 
                 tx.Commit();

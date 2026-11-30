@@ -238,5 +238,6 @@ Task<NetworkCleanupResult> CleanGeneratedNetwork();
         Task<string> AutoFixTemplateBasics();
         Task<List<RevitJoelhoInfo>> ListarJoelhosDoProjeto();
         Task<string> CatalogarJoelho(long pipeTypeId, long symbolId);
+        Task<List<BahrHidro.Core.Catalog.TuboExistenteUi>> ListarTubosDoProjeto();
 }
 }
