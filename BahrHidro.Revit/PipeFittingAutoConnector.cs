@@ -193,14 +193,16 @@ namespace BahrHidro.Revit
             // 1. Conecta pontas coincidentes (Joelho para ângulos, Luva/Redução ou ConnectTo para colineares)
             for (int i = 0; i < pipes.Count; i++)
             {
-                foreach (var cA in GetOpenEndConnectors(pipes[i]))
+                if (!pipes[i].IsValidObject) continue;
+                foreach (var cA in GetOpenEndConnectors(pipes[i]).ToList())
                 {
-                    if (cA.IsConnected) continue;
+                    if (!pipes[i].IsValidObject || cA.IsConnected) continue;
                     for (int j = i + 1; j < pipes.Count; j++)
                     {
-                        foreach (var cB in GetOpenEndConnectors(pipes[j]))
+                        if (!pipes[j].IsValidObject) continue;
+                        foreach (var cB in GetOpenEndConnectors(pipes[j]).ToList())
                         {
-                            if (cB.IsConnected) continue;
+                            if (!pipes[i].IsValidObject || !pipes[j].IsValidObject || cA.IsConnected || cB.IsConnected) continue;
                             if (cA.Origin.DistanceTo(cB.Origin) <= tolFeet)
                             {
                                 double angle = cA.CoordinateSystem.BasisZ.AngleTo(cB.CoordinateSystem.BasisZ);
@@ -245,9 +247,9 @@ namespace BahrHidro.Revit
             foreach (var branch in pipes)
             {
                 if (!branch.IsValidObject) continue;
-                foreach (var cBranch in GetOpenEndConnectors(branch))
+                foreach (var cBranch in GetOpenEndConnectors(branch).ToList())
                 {
-                    if (cBranch.IsConnected) continue;
+                    if (!branch.IsValidObject || cBranch.IsConnected) continue;
                     XYZ pt = cBranch.Origin;
 
                     for (int k = 0; k < workingPipes.Count; k++)

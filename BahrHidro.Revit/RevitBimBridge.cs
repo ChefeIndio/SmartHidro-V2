@@ -153,7 +153,7 @@ namespace BahrHidro.Revit
             }
             finally
             {
-                ownerWindow.ShowDialog();
+                ownerWindow.Show();
             }
         
                 return true;
@@ -239,15 +239,24 @@ namespace BahrHidro.Revit
                 {
                     try
                     {
+                        var vista = uidoc.ActiveView;
+                        if (vista is not ViewPlan && vista is not View3D)
+                            throw new InvalidOperationException("Abra no Revit a planta do pavimento da caixa d'água (ex.: Cobertura/Barrilete) ou uma vista 3D e clique em 'Clicar Ponto no Revit' de novo. A vista ativa não aceita clique de ponto.");
                         ownerWindow.Hide();
                         XYZ p = uidoc.Selection.PickPoint(
                             ObjectSnapTypes.Endpoints | ObjectSnapTypes.Midpoints | ObjectSnapTypes.Centers | ObjectSnapTypes.Intersections,
-                            "Clique o ponto de saída da caixa d'água / início do barrilete (planta de cobertura ou vista 3D):");
+                            "Clique o ponto de saída da caixa d'água / início do barrilete (ESC cancela). A cota é a do nível da vista ativa:");
+                        string nivel = (vista as ViewPlan)?.GenLevel?.Name ?? NivelDe(p.Z);
+                        bool marcado = MarcadorCaixaAgua.Criar(doc, p);
                         return new PontoCaixaUi("Clicado", p.X * FtParaM, p.Y * FtParaM, p.Z * FtParaM,
-                            "Ponto clicado no Revit (a cota clicada é a cota do barrilete).", NivelDe(p.Z));
+                            "Ponto clicado no Revit" + (marcado ? " (cruz de marcação provisória criada no modelo; é removida ao gerar o traçado)" : "") + ".", nivel);
                     }
                     catch (Autodesk.Revit.Exceptions.OperationCanceledException) { return null; }
-                    finally { ownerWindow.ShowDialog(); }
+                    catch (Autodesk.Revit.Exceptions.InvalidOperationException)
+                    {
+                        throw new InvalidOperationException("O Revit não permitiu clicar nesta vista. Use uma planta de pavimento (ou 3D com plano de trabalho definido) e tente de novo.");
+                    }
+                    finally { ownerWindow.Show(); }
                 }
 
                 if (string.Equals(modo, "Existente", StringComparison.OrdinalIgnoreCase))
@@ -268,7 +277,7 @@ namespace BahrHidro.Revit
                             escolhido = r.ElementId.Value;
                         }
                         catch (Autodesk.Revit.Exceptions.OperationCanceledException) { return null; }
-                        finally { ownerWindow.ShowDialog(); }
+                        finally { ownerWindow.Show(); }
                     }
 
                     var fi = doc.GetElement(new ElementId(escolhido)) as FamilyInstance
@@ -376,7 +385,7 @@ namespace BahrHidro.Revit
             }
             finally
             {
-                ownerWindow.ShowDialog();
+                ownerWindow.Show();
             }
 
             return contagem;
@@ -484,7 +493,7 @@ namespace BahrHidro.Revit
             }
             finally
             {
-                ownerWindow.ShowDialog();
+                ownerWindow.Show();
             }
         
             });

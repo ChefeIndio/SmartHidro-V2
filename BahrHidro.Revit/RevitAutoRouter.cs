@@ -272,7 +272,7 @@ namespace BahrHidro.Revit
                 {
                     // o motor anterior só sabe traçar UM pavimento: não é alternativa para a distribuição vertical
                     RelatorioOperacao.Registrar(ex, "Traçado multi-piso (Core) falhou");
-                    throw new InvalidOperationException($"O traçado vertical Caixa → Pisos falhou e nada foi criado: {ex.Message}", ex);
+                    throw new InvalidOperationException($"O traçado vertical Caixa → Pisos falhou e nada foi criado: {ex.Message}\n\nDetalhe técnico (envie ao suporte): {ex.GetType().Name} em {ResumoPilha(ex)}", ex);
                 }
                 catch (System.Exception ex)
                 {
@@ -764,9 +764,17 @@ namespace BahrHidro.Revit
                 logs.Add($"[Vertical] {(rm.Terreo ? "Casa térrea" : $"{rm.Pavimentos.Count} pavimentos")}; distribuição: {(rm.Terreo ? "Caixa → Barrilete → Coluna → Piso 1" : rm.ModoAdotado.ToString())}; barrilete na cota {rm.CotaBarrileteM:F2} m.");
                 var niveis = Floor3DAndRiserContinuityService.ListarNiveis(doc);
                 nivelPorCota = zFt => Floor3DAndRiserContinuityService.ResolveLevelIdForZ(niveis, zFt, baseLevel.Id);
-                sistemaDoSegmento = seg => seg.Sistema.StartsWith("Ventila", StringComparison.OrdinalIgnoreCase)
-                    ? PipeNetworkHelper.GetOrCreateSystemTypeId(doc, MEPSystemClassification.Vent, "Ventilação Sanitária - Smart Hidro")
-                    : null;
+                ElementId? sistemaVentilacao = null;   // resolvido uma vez, dentro da transação do construtor
+                sistemaDoSegmento = seg =>
+                {
+                    if (!seg.Sistema.StartsWith("Ventila", StringComparison.OrdinalIgnoreCase)) return null;
+                    if (sistemaVentilacao == null || sistemaVentilacao == ElementId.InvalidElementId || doc.GetElement(sistemaVentilacao) == null)
+                    {
+                        sistemaVentilacao = PipeNetworkHelper.GetOrCreateSystemTypeId(doc, MEPSystemClassification.Vent, "Ventilação Sanitária - Smart Hidro");
+                        if (sistemaVentilacao != ElementId.InvalidElementId) doc.Regenerate();
+                    }
+                    return sistemaVentilacao == ElementId.InvalidElementId ? null : sistemaVentilacao;
+                };
             }
             else plano = GeradorTracadoAguaFria.Gerar(cena, opcoes);
             foreach (var alerta in plano.Alertas) logs.Add("[Planejamento] " + alerta);
@@ -808,7 +816,7 @@ namespace BahrHidro.Revit
                 for (int s = 0; s < plano.Segmentos.Count; s++)
                 {
                     var seg = plano.Segmentos[s];
-                    var lista = obra.PorSegmento[s];
+                    var lista = obra.PorSegmento[s].Where(tb => tb.IsValidObject).ToList();
                     if (lista.Count == 0) continue;
                     XYZ inicio = Pt(seg.Pontos[0]);
 
@@ -894,6 +902,7 @@ namespace BahrHidro.Revit
                 if (pendencias.Count > 0)
                     logs.Add($"[Conexões] {pendencias.Count} ponto(s) do traçado ficaram sem joelho/tê. Os ids estão no relatório da operação; verifique as Preferências de Roteamento do tipo de tubo.");
 
+                if (multiPiso) { try { MarcadorCaixaAgua.Remover(doc); } catch (System.Exception exMarc) { RelatorioOperacao.Registrar(exMarc); } }
                 tx.Commit();
             }
 
@@ -2482,6 +2491,13 @@ namespace BahrHidro.Revit
         /// filtro...). Agora: só famílias de registro; diâmetro ajustado; tubos encurtados até os conectores
         /// reais; ligação somente com pontas coincidentes; falhas registradas no relatório.
         /// </summary>
+        private static string ResumoPilha(System.Exception ex)
+        {
+            var linhas = (ex.StackTrace ?? "").Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("at ")).Take(4)
+                .Select(l => { int i = l.IndexOf(" in ", StringComparison.Ordinal); return i > 0 ? l.Substring(3, i - 3) : l.Substring(3); });
+            return string.Join(" <- ", linhas);
+        }
+
         private static bool TryInsertValveOnPipe(
             Document doc,
             Pipe pipe,
@@ -2805,6 +2821,7 @@ namespace BahrHidro.Revit
 
         private static Connector? GetClosestConnector(Pipe pipe, XYZ targetPoint)
         {
+            if (pipe == null || !pipe.IsValidObject) return null;
             ConnectorSet? conns = pipe.ConnectorManager?.Connectors;
             if (conns == null) return null;
 
