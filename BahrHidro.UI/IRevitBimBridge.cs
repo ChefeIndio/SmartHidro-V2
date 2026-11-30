@@ -232,6 +232,9 @@ namespace BahrHidro.UI
         Task<int> SelecionarTubosNoRevit(IReadOnlyList<long> elementIds);
         /// <summary>Define o ponto da caixa d'água: modo "Clicar" (PickPoint), "Existente" (detecta/clica a família) ou "Automatico". Retorna null se o usuário cancelar.</summary>
         Task<PontoCaixaUi?> DefinirPontoCaixaAgua(Window ownerWindow, string modo);
+
+        /// <summary>Carrega arquivos de família (.rfa) no projeto aberto. Famílias já existentes são mantidas. Devolve o resumo para exibir.</summary>
+        Task<string> CarregarFamiliasNoProjeto(IReadOnlyList<string> caminhosRfa);
         /// <summary>Resumo da última aplicação do dimensionamento no modelo (peças reconstruídas, marcas, tags).</summary>
         string UltimoResumoAplicacao { get; }
         Task<RevitNetworkImportData> ImportNetworkAutomaticallyFromRevit(int subNetworkIndex = -1, double streetPressureMca = 15.0);

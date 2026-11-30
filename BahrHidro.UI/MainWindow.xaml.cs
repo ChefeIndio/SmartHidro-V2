@@ -1933,6 +1933,27 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
     
         private PontoCaixaUi? _pontoCaixaAgua;
 
+        private async void BtnCarregarFamilias_Click(object sender, RoutedEventArgs e)
+        {
+            if (_revitBridge == null) return;
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Escolha as famílias do Revit (.rfa) para carregar no projeto",
+                Filter = "Famílias do Revit (*.rfa)|*.rfa",
+                Multiselect = true
+            };
+            if (dlg.ShowDialog(this) != true || dlg.FileNames.Length == 0) return;
+            try
+            {
+                var resumo = await _revitBridge.CarregarFamiliasNoProjeto(dlg.FileNames);
+                MessageBox.Show(resumo, "Smart Hidro - Carregar famílias", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Não foi possível carregar as famílias:\n{ex.Message}", "Smart Hidro BIM", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
         private void BtnDefinirCaixaAgua_Click(object sender, RoutedEventArgs e)
         {
             if (BtnDefinirCaixaAgua.ContextMenu == null) return;

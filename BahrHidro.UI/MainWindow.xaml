@@ -663,6 +663,7 @@
                                                     </ContextMenu>
                                                 </Button.ContextMenu>
                                             </Button>
+                                            <Button x:Name="BtnCarregarFamilias" Content="Carregar famílias (.rfa)…" Padding="10,6" Margin="10,0,0,0" Click="BtnCarregarFamilias_Click" ToolTip="Carrega no projeto famílias de fabricantes (caixa d'água, registros etc.) para o plugin reconhecê-las." />
                                             <TextBlock x:Name="TracadoCaixaAguaStatusText" Text="Caixa d'água não definida (traçado de um pavimento)" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" Foreground="#475569" />
                                         </StackPanel>
                                         <TextBlock Text="Distribuição entre Pavimentos" FontWeight="SemiBold" Margin="0,10,0,4" />

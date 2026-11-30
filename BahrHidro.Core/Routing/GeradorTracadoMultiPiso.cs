@@ -148,8 +148,8 @@ namespace BahrHidro.Core.Routing
             for (int i = 1; i < paradas.Count; i++)
             {
                 int guarda = 0;
-                while (guarda++ < 20 && paradas.Take(i).Any(o => Dist(o.X, o.Y, paradas[i].X, paradas[i].Y) < op.AfastamentoColunasM * 0.5))
-                    paradas[i].X += op.AfastamentoColunasM;
+                while (guarda++ < 40 && paradas.Take(i).Any(o => Dist(o.X, o.Y, paradas[i].X, paradas[i].Y) < Math.Max(op.AfastamentoColunasM, 0.30) - 1e-9))
+                    paradas[i].X += Math.Max(op.AfastamentoColunasM, 0.30);
             }
             if (terreo) adotado = ModoDistribuicaoVertical.Automatico;
             alertas.Add(terreo
@@ -172,11 +172,18 @@ namespace BahrHidro.Core.Routing
             // paradas em ordem de proximidade ao longo do barrilete (cadeia): cada uma com sua coluna
             var ordem = paradas.OrderBy(q => Math.Abs(q.X - h0.X) + Math.Abs(q.Y - h0.Y)).ThenBy(q => q.Vd == null ? 0 : 1).ToList();
             var atual = h0;
+            double dirX = dx, dirY = dy;                       // sentido em que o barrilete chega a cada parada
             for (int i = 0; i < ordem.Count; i++)
             {
                 var q = ordem[i];
                 var destino = new Ponto3(q.X, q.Y, zb);
-                var hop = Limpar(new[] { atual, CantoOrtogonal(atual, destino), destino });
+                var hop = Limpar(HopRetoNasParadas(atual, destino, dirX, dirY));
+                if (hop.Count >= 2)
+                {
+                    var pa = hop[^2]; var pb = hop[^1];
+                    double lh = ComprimentoMinimoTrecho.Comprimento(pa, pb);
+                    if (lh > 1e-9) { dirX = (pb.X - pa.X) / lh; dirY = (pb.Y - pa.Y) / lh; }
+                }
                 if (hop.Count >= 2) segs.Add(new SegmentoTracado($"Barrilete - trecho {i + 1}", op.Af.Sistema, op.DiametroBarrileteMm, 0, hop));
                 bool haMais = i < ordem.Count - 1;
                 if (haMais) tes.Add(destino);
@@ -344,6 +351,38 @@ namespace BahrHidro.Core.Routing
 
         private static (double X, double Y) EixoDominante(double dx, double dy)
             => Math.Abs(dx) < 1e-6 && Math.Abs(dy) < 1e-6 ? (1.0, 0.0) : Math.Abs(dx) >= Math.Abs(dy) ? (Math.Sign(dx), 0.0) : (0.0, Math.Sign(dy));
+
+        /// <summary>
+        /// Trecho de barrilete entre duas paradas que sempre SAI da parada no mesmo sentido em que chegou: assim o tê da coluna
+        /// tem duas pontas alinhadas (corrida) e uma derivação, que é o que o Revit consegue construir.
+        /// Se o destino não está à frente com folga, o tubo avança um pouco além, faz a lateral e volta.
+        /// </summary>
+        internal static List<Ponto3> HopRetoNasParadas(Ponto3 a, Ponto3 b, double dx, double dy)
+        {
+            const double Folga = 0.30, Min = ComprimentoMinimoTrecho.MinimoM;
+            double vx = b.X - a.X, vy = b.Y - a.Y;
+            double along = vx * dx + vy * dy;                     // componente à frente
+            double px = vx - along * dx, py = vy - along * dy;    // componente lateral
+            double lateral = Math.Sqrt(px * px + py * py);
+            var pts = new List<Ponto3> { a };
+            if (lateral < 1e-6)
+            {
+                pts.Add(b);                                        // mesma linha (a folga entre paradas é garantida antes)
+                return pts;
+            }
+            if (along >= Min)
+            {
+                pts.Add(new Ponto3(a.X + dx * along, a.Y + dy * along, a.Z));
+                pts.Add(b);
+                return pts;
+            }
+            double e = Math.Max(Folga, along + Folga);            // avança além, vira, e volta ao destino
+            var f = new Ponto3(a.X + dx * e, a.Y + dy * e, a.Z);
+            pts.Add(f);
+            pts.Add(new Ponto3(f.X + px, f.Y + py, a.Z));
+            pts.Add(b);
+            return pts;
+        }
 
         private static Ponto3 CantoOrtogonal(Ponto3 a, Ponto3 b)
             => Math.Abs(b.X - a.X) >= Math.Abs(b.Y - a.Y) ? new Ponto3(b.X, a.Y, a.Z) : new Ponto3(a.X, b.Y, a.Z);

@@ -215,8 +215,9 @@ namespace BahrHidro.Revit
                                     }
                                     catch (System.Exception exJoelho)
                                     {
-                                        RelatorioOperacao.Registrar(exJoelho, "Joelho não criado: tubos ligados direto, sem peça", pipes[i].Id);
-                                        try { cA.ConnectTo(cB); connectedCount++; } catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
+                                        // Ligar direto dois tubos em ângulo é inválido no Revit ("modificado para direção oposta") e desfaz a transação inteira:
+                                        // as pontas ficam livres e o ponto vai para o relatório.
+                                        RelatorioOperacao.Registrar(exJoelho, "Joelho não criado: ponta deixada livre (ligar direto desfaria o traçado). Verifique trecho curto ou Preferências de Roteamento", pipes[i].Id);
                                     }
                                 }
                                 else if (Math.Abs(cA.Radius - cB.Radius) > 0.001)
@@ -282,8 +283,8 @@ namespace BahrHidro.Revit
                                         }
                                         catch (System.Exception exTe)
                                         {
-                                            RelatorioOperacao.Registrar(exTe, "Tê não criado: tubos ligados direto, sem peça", branch.Id);
-                                            try { cHost1.ConnectTo(cHost2); cHost1.ConnectTo(cBranch); connectedCount++; } catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
+                                            RelatorioOperacao.Registrar(exTe, "Tê não criado: a derivação ficou com a ponta livre (ligar direto desfaria o traçado)", branch.Id);
+                                            try { cHost1.ConnectTo(cHost2); connectedCount++; } catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }   // só a corrida (colinear)
                                         }
                                         break;
                                     }

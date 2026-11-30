@@ -303,6 +303,44 @@ namespace BahrHidro.Revit
             });
         }
 
+        private sealed class OpcoesCarregarFamilia : IFamilyLoadOptions
+        {
+            public bool OnFamilyFound(bool familyInUse, out bool overwriteParameterValues) { overwriteParameterValues = false; return true; }   // mantém a que já está no projeto
+            public bool OnSharedFamilyFound(Family sharedFamily, bool familyInUse, out FamilySource source, out bool overwriteParameterValues)
+            { source = FamilySource.Family; overwriteParameterValues = false; return true; }
+        }
+
+        public Task<string> CarregarFamiliasNoProjeto(IReadOnlyList<string> caminhosRfa)
+        {
+            return _runner.RunAsync<string>(uiApp =>
+            {
+                var uidoc = uiApp.ActiveUIDocument ?? throw new InvalidOperationException("Nenhum projeto aberto no Revit.");
+                var doc = uidoc.Document;
+                int novas = 0, jaExistiam = 0;
+                var falhas = new List<string>();
+                using var tx = SmartHidroTransacoes.Criar(doc, "Smart Hidro - Carregar famílias");
+                tx.Start();
+                foreach (var caminho in caminhosRfa)
+                {
+                    try
+                    {
+                        if (!System.IO.File.Exists(caminho) || !caminho.EndsWith(".rfa", StringComparison.OrdinalIgnoreCase))
+                        { falhas.Add($"{System.IO.Path.GetFileName(caminho)}: não é um arquivo .rfa existente"); continue; }
+                        if (doc.LoadFamily(caminho, new OpcoesCarregarFamilia(), out Family _)) novas++; else jaExistiam++;
+                    }
+                    catch (System.Exception ex)
+                    {
+                        RelatorioOperacao.Registrar(ex, $"Família não carregada: {System.IO.Path.GetFileName(caminho)}");
+                        falhas.Add($"{System.IO.Path.GetFileName(caminho)}: {ex.Message}");
+                    }
+                }
+                tx.Commit();
+                var texto = $"Famílias carregadas: {novas}. Já existiam no projeto: {jaExistiam}.";
+                if (falhas.Count > 0) texto += $"\nNão carregadas ({falhas.Count}):\n• " + string.Join("\n• ", falhas);
+                return texto;
+            });
+        }
+
         public Task<int> SelecionarTubosNoRevit(IReadOnlyList<long> elementIds)
         {
             return _runner.RunAsync(uiApp =>
