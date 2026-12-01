@@ -38,10 +38,47 @@ namespace BahrHidro.Revit.Services
             public readonly HashSet<long> TubosIds = new();
         }
 
+        /// <summary>
+        /// Aplica o dimensionamento; se o Revit reverter tudo por causa de alguns tubos (ex.: "Line is too short": com a bitola nova
+        /// as peças não cabem no tubo curto), tenta de novo mantendo a bitola atual SÓ nesses tubos (até 3 vezes). Antes um único tubo
+        /// curto — às vezes de um traçado antigo — desfazia o dimensionamento da rede inteira.
+        /// </summary>
         public static ResultadoAtualizacaoRede Aplicar(
             Document doc,
             RevitNetworkExtractionResult extracao,
             NetworkCalculationResult calculo)
+        {
+            var preservar = new HashSet<long>();
+            for (int tentativa = 0; ; tentativa++)
+            {
+                ColetorDeFalhasSmartHidro.IdsDoUltimoErro.Clear();
+                try
+                {
+                    var r = AplicarUmaVez(doc, extracao, calculo, preservar);
+                    if (preservar.Count > 0)
+                    {
+                        RelatorioOperacao.RecuperadoPorNovaTentativa();
+                        var avisos = r.Avisos.ToList();
+                        avisos.Add($"{preservar.Count} tubo(s) mantiveram a bitola anterior porque com a nova as peças não cabiam (trecho curto): ids {string.Join(", ", preservar)}. Alongue esses trechos ou ajuste à mão.");
+                        foreach (var id in preservar) RelatorioOperacao.RegistrarAviso("Bitola mantida: com a nova as conexões não cabem neste tubo (trecho curto).", new ElementId(id));
+                        return r with { Avisos = avisos };
+                    }
+                    return r;
+                }
+                catch (OperacaoRevertidaException) when (tentativa < 3 && ColetorDeFalhasSmartHidro.IdsDoUltimoErro.Count > 0)
+                {
+                    int antes = preservar.Count;
+                    foreach (var id in ColetorDeFalhasSmartHidro.IdsDoUltimoErro) preservar.Add(id);
+                    if (preservar.Count == antes) throw;
+                }
+            }
+        }
+
+        private static ResultadoAtualizacaoRede AplicarUmaVez(
+            Document doc,
+            RevitNetworkExtractionResult extracao,
+            NetworkCalculationResult calculo,
+            HashSet<long> preservar)
         {
             ArgumentNullException.ThrowIfNull(doc);
             ArgumentNullException.ThrowIfNull(extracao);
@@ -63,7 +100,7 @@ namespace BahrHidro.Revit.Services
                     if (!extracao.PipesBySegmentId.TryGetValue(seg.SegmentId, out var lista)) continue;
                     foreach (var tubo in lista)
                     {
-                        if (!tubo.IsValidObject) continue;
+                        if (!tubo.IsValidObject || preservar.Contains(tubo.Id.Value)) continue;
                         tubos[tubo.Id.Value] = tubo;
                         alvo[tubo.Id.Value] = ResolverDiametroNominalFt(tubo, seg.SelectedDiameterMm);
                     }

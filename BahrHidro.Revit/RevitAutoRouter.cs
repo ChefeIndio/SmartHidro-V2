@@ -789,6 +789,21 @@ namespace BahrHidro.Revit
                 return null;
             }
             AnalisePlanoTracado.Executar(plano, resultadoMulti, logs);
+            // traçado gerado de novo por cima do anterior: a rede fica duplicada (mesmas marcas "Tubo NN") e o dimensionamento
+            // passa a mexer nas duas — inclusive nos tubos quebrados da antiga
+            try
+            {
+                int anteriores = new FilteredElementCollector(doc).OfClass(typeof(Pipe)).Cast<Pipe>()
+                    .Count(tb => SmartHidroStorage.LerIdentidade(tb).StartsWith("BahrHidro", StringComparison.Ordinal)
+                                 && (tb.get_Parameter(BuiltInParameter.RBS_PIPING_SYSTEM_TYPE_PARAM)?.AsElementId() ?? ElementId.InvalidElementId) == systemTypeId);
+                if (anteriores > 0)
+                {
+                    string msg = $"Já existem {anteriores} tubo(s) de um traçado anterior do Smart Hidro neste sistema. O novo traçado será criado POR CIMA (rede duplicada). Apague o traçado anterior antes de gerar de novo.";
+                    logs.Insert(0, "[Atenção] " + msg);
+                    RelatorioOperacao.RegistrarAviso(msg);
+                }
+            }
+            catch (Exception exDup) { RelatorioOperacao.Registrar(exDup, "Verificação de traçado anterior"); }
             if (supply.HasValue)
                 logs.Add($"[Origem] '{supply.Value.Name}' ({(aguaQuente ? "aquecedor" : "reservatório/hidrômetro")}).");
 

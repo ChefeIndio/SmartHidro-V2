@@ -335,6 +335,9 @@ namespace BahrHidro.Revit
         /// false (modo estrito): qualquer erro reverte a transação — usado em operações geométricas
         /// em que a "resolução padrão" costuma ser excluir conexões.
         /// </param>
+        /// <summary>Elementos apontados pelo Revit no erro que reverteu a última transação (para uma nova tentativa sem eles).</summary>
+        public static readonly HashSet<long> IdsDoUltimoErro = new();
+
         public ColetorDeFalhasSmartHidro(string nomeTransacao, bool resolverErros = true, Func<ElementId, bool>? podeExcluir = null)
         {
             _nomeTransacao = nomeTransacao;
@@ -380,6 +383,7 @@ namespace BahrHidro.Revit
                         catch (Autodesk.Revit.Exceptions.InvalidOperationException) { detalheResolucao = " (o Revit só oferecia excluir elementos — não aplicado)"; }
                     }
                     RelatorioOperacao.RegistrarFalhaRevit(RelatorioOperacao.TipoErroRevit, texto + detalheResolucao, ids, _nomeTransacao);
+                    foreach (var id in ids) IdsDoUltimoErro.Add(id.Value);
                     RelatorioOperacao.MarcarTransacaoRevertida(_nomeTransacao);
                     return FailureProcessingResult.ProceedWithRollBack;
                 }
