@@ -1,4 +1,4 @@
-﻿using System.Threading.Tasks;
+using System.Threading.Tasks;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -1082,6 +1082,207 @@ namespace BahrHidro.Revit
                 _uidoc = uiApp.ActiveUIDocument ?? throw new InvalidOperationException("Nenhum projeto aberto no Revit.");
                 _doc = _uidoc.Document;
                 return RevitTemplateCalibrationAuditor.AutoFixTemplateBasics(_doc);
+            });
+        }
+
+        public Task<List<RevitFamilySymbolItem>> ListarTiposFamiliaPorFiltro(string categoriaFiltro)
+        {
+            return _runner.RunAsync(uiApp =>
+            {
+                _uidoc = uiApp.ActiveUIDocument ?? throw new InvalidOperationException("Nenhum projeto aberto no Revit.");
+                _doc = _uidoc.Document;
+
+                var allSymbols = new FilteredElementCollector(_doc)
+                    .OfClass(typeof(FamilySymbol))
+                    .Cast<FamilySymbol>()
+                    .Where(fs => fs.Family != null && fs.Category != null)
+                    .ToList();
+
+                string[] keywords = categoriaFiltro?.ToLowerInvariant() switch
+                {
+                    "reservatorio" => new[] { "reservat", "caixa", "cisterna", "tanque", "tank", "agua", "água" },
+                    "bomba" => new[] { "bomba", "pressuriz", "pump", "recalque", "grundfos", "rowa", "komeco", "schneider", "syllent", "dancor", "thebe", "lorenzetti", "texius", "motobomba" },
+                    "esgoto" => new[] { "esgoto", "sifonad", "gordura", "inspec", "inspeç", "fossa", "filtro", "sumidouro", "sanit", "caixa", "ralo", "vaso", "lavat", "pia", "tanque", "ventil" },
+                    _ => Array.Empty<string>()
+                };
+
+                bool CategoryAllowed(FamilySymbol fs)
+                {
+                    long catId = fs.Category.Id.Value;
+                    return catId == (long)BuiltInCategory.OST_PlumbingFixtures ||
+                           catId == (long)BuiltInCategory.OST_MechanicalEquipment ||
+                           catId == (long)BuiltInCategory.OST_PipeAccessory ||
+                           catId == (long)BuiltInCategory.OST_GenericModel;
+                }
+
+                var allowed = allSymbols.Where(CategoryAllowed).ToList();
+                var matched = keywords.Length > 0
+                    ? allowed.Where(fs =>
+                        keywords.Any(k =>
+                            fs.FamilyName.Contains(k, StringComparison.OrdinalIgnoreCase) ||
+                            fs.Name.Contains(k, StringComparison.OrdinalIgnoreCase))).ToList()
+                    : allowed;
+
+                var finalSet = matched.Count > 0 ? matched : allowed;
+
+                return finalSet
+                    .Select(fs => new RevitFamilySymbolItem(
+                        fs.Id.Value,
+                        fs.Family.Id.Value,
+                        fs.FamilyName,
+                        fs.Name,
+                        fs.Category?.Name ?? "Família"))
+                    .OrderBy(i => i.FamilyName)
+                    .ThenBy(i => i.TypeName)
+                    .ToList();
+            });
+        }
+
+        public Task<EquipmentPlacement3DResult> InserirFamiliaNoPonto3D(Window ownerWindow, long symbolId, string? observacao = null)
+        {
+            return _runner.RunAsync(uiApp =>
+            {
+                _uidoc = uiApp.ActiveUIDocument ?? throw new InvalidOperationException("Nenhum projeto aberto no Revit.");
+                _doc = _uidoc.Document;
+
+                var symbol = _doc.GetElement(new ElementId(symbolId)) as FamilySymbol
+                    ?? throw new InvalidOperationException("Tipo de família selecionado não encontrado no projeto.");
+
+                XYZ picked;
+                try
+                {
+                    ownerWindow.Hide();
+
+                    if (_doc.ActiveView.SketchPlane == null)
+                    {
+                        using var txPlane = SmartHidroTransacoes.Criar(_doc, "Smart Hidro - Plano de Trabalho");
+                        txPlane.Start();
+                        double zPlane = _doc.ActiveView.GenLevel?.Elevation ?? 0.0;
+                        var plane = Plane.CreateByNormalAndOrigin(XYZ.BasisZ, new XYZ(0, 0, zPlane));
+                        _doc.ActiveView.SketchPlane = SketchPlane.Create(_doc, plane);
+                        txPlane.ConfirmarOuFalhar();
+                    }
+
+                    picked = _uidoc.Selection.PickPoint($"Clique no local para inserir '{symbol.FamilyName} : {symbol.Name}':");
+                }
+                catch (Autodesk.Revit.Exceptions.OperationCanceledException)
+                {
+                    return new EquipmentPlacement3DResult(0, "Inserção cancelada pelo usuário.");
+                }
+                finally
+                {
+                    ownerWindow.Show();
+                    ownerWindow.Activate();
+                }
+
+                var levels = new FilteredElementCollector(_doc)
+                    .OfClass(typeof(Level))
+                    .Cast<Level>()
+                    .OrderBy(l => Math.Abs(l.Elevation - picked.Z))
+                    .ToList();
+
+                Level targetLevel = _doc.ActiveView.GenLevel
+                    ?? levels.FirstOrDefault()
+                    ?? throw new InvalidOperationException("Nenhum nível encontrado no projeto.");
+
+                ElementId createdId;
+                using (var tx = SmartHidroTransacoes.Criar(_doc, $"Smart Hidro - Inserir {symbol.FamilyName}"))
+                {
+                    tx.Start();
+                    if (!symbol.IsActive)
+                    {
+                        symbol.Activate();
+                        _doc.Regenerate();
+                    }
+
+                    FamilyInstance inst = _doc.Create.NewFamilyInstance(
+                        picked,
+                        symbol,
+                        targetLevel,
+                        Autodesk.Revit.DB.Structure.StructuralType.NonStructural);
+
+                    if (!string.IsNullOrWhiteSpace(observacao))
+                    {
+                        try { inst.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(observacao); }
+                        catch (System.Exception ex) { RelatorioOperacao.Registrar(ex); }
+                    }
+
+                    createdId = inst.Id;
+                    tx.ConfirmarOuFalhar();
+                }
+
+                _uidoc.Selection.SetElementIds(new List<ElementId> { createdId });
+                try { _uidoc.ShowElements(createdId); } catch (System.Exception ex) { RelatorioOperacao.Registrar(ex); }
+
+                return new EquipmentPlacement3DResult(
+                    1,
+                    $"Família '{symbol.FamilyName} : {symbol.Name}' inserida no nível '{targetLevel.Name}' (ID {createdId.Value}).");
+            });
+        }
+
+        public Task<RevitSewerManualPickResult?> ApontarTuboOuPontoEsgoto(Window ownerWindow, string finalidadeDescricao)
+        {
+            return _runner.RunAsync<RevitSewerManualPickResult?>(uiApp =>
+            {
+                _uidoc = uiApp.ActiveUIDocument ?? throw new InvalidOperationException("Nenhum projeto aberto no Revit.");
+                _doc = _uidoc.Document;
+
+                try
+                {
+                    ownerWindow.Hide();
+
+                    try
+                    {
+                        Reference pickedRef = _uidoc.Selection.PickObject(
+                            Autodesk.Revit.UI.Selection.ObjectType.Element,
+                            $"Selecione o tubo/elemento para '{finalidadeDescricao}' (ou pressione ESC para clicar um ponto livre):");
+
+                        Element el = _doc.GetElement(pickedRef);
+                        XYZ pt = XYZ.Zero;
+                        if (el.Location is LocationCurve lc)
+                            pt = lc.Curve.Evaluate(0.5, true);
+                        else if (el.Location is LocationPoint lp)
+                            pt = lp.Point;
+                        else if (el.get_BoundingBox(null) is BoundingBoxXYZ bb)
+                            pt = (bb.Min + bb.Max) * 0.5;
+
+                        return new RevitSewerManualPickResult(
+                            el.Id.Value,
+                            $"{el.Name} ({el.Category?.Name ?? "Elemento"})",
+                            Math.Round(UnitUtils.ConvertFromInternalUnits(pt.X, UnitTypeId.Meters), 3),
+                            Math.Round(UnitUtils.ConvertFromInternalUnits(pt.Y, UnitTypeId.Meters), 3),
+                            Math.Round(UnitUtils.ConvertFromInternalUnits(pt.Z, UnitTypeId.Meters), 3));
+                    }
+                    catch (Autodesk.Revit.Exceptions.OperationCanceledException)
+                    {
+                        if (_doc.ActiveView.SketchPlane == null)
+                        {
+                            using var txPlane = SmartHidroTransacoes.Criar(_doc, "Smart Hidro - Plano de Trabalho Esgoto");
+                            txPlane.Start();
+                            double zPlane = _doc.ActiveView.GenLevel?.Elevation ?? 0.0;
+                            var plane = Plane.CreateByNormalAndOrigin(XYZ.BasisZ, new XYZ(0, 0, zPlane));
+                            _doc.ActiveView.SketchPlane = SketchPlane.Create(_doc, plane);
+                            txPlane.ConfirmarOuFalhar();
+                        }
+
+                        XYZ pt = _uidoc.Selection.PickPoint($"Clique no ponto de início do trecho '{finalidadeDescricao}' (ESC para cancelar):");
+                        return new RevitSewerManualPickResult(
+                            null,
+                            "Ponto manual na vista",
+                            Math.Round(UnitUtils.ConvertFromInternalUnits(pt.X, UnitTypeId.Meters), 3),
+                            Math.Round(UnitUtils.ConvertFromInternalUnits(pt.Y, UnitTypeId.Meters), 3),
+                            Math.Round(UnitUtils.ConvertFromInternalUnits(pt.Z, UnitTypeId.Meters), 3));
+                    }
+                }
+                catch (Autodesk.Revit.Exceptions.OperationCanceledException)
+                {
+                    return null;
+                }
+                finally
+                {
+                    ownerWindow.Show();
+                    ownerWindow.Activate();
+                }
             });
         }
 }

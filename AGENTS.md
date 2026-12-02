@@ -28,7 +28,7 @@ Utilizar sempre as versões vigentes adotadas pelo projeto:
 2. **Validação de entradas na UI/ViewModels:** Nunca assumir valores padrão silenciosos quando campos numéricos na interface estiverem em branco ou inválidos; validar explicitamente e exibir mensagem de erro clara ao usuário.
 3. **Thread principal do Revit:** Nunca chamar a API do Revit fora da thread principal (`ExternalEvent`). Toda ação disparada a partir da UI ou fluxo assíncrono deve passar pelo `RevitExternalEventRunner`.
 4. **Higiene de versionamento:** Nunca versionar artefatos de build (`bin/`, `obj/`, `.vs/`), arquivos locais de usuário (`*.user`, `*.pubxml.user`), pacotes (`*.zip`, `*.patch`, `*.bundle`) ou chaves privadas (`*.pem`, `bahrhidro_chave_mestra/`).
-5. **Empacotamento Release:** O pacote de distribuição para o Revit deve incluir `BahrHidro.Presentation.dll` e todas as DLLs de runtime de `BahrHidro.Revit`, excluindo arquivos `.pdb`, `.runtimeconfig.json` e apphosts (`BahrHidro.UI` / `BahrHidro.UI.exe`).
+5. **Empacotamento Release:** O pacote de distribuição para o Revit deve incluir `BahrHidro.Presentation.dll` e todas as DLLs de https://gemini.google.com/notebooks/createruntime de `BahrHidro.Revit`, excluindo arquivos `.pdb`, `.runtimeconfig.json` e apphosts (`BahrHidro.UI` / `BahrHidro.UI.exe`).
 
 ## 4. Validação Obrigatória
 

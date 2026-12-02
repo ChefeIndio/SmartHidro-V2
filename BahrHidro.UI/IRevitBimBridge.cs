@@ -1,4 +1,4 @@
-﻿using System.Threading.Tasks;
+using System.Threading.Tasks;
 using System;
 using System.Collections.Generic;
 using System.Windows;
@@ -226,6 +226,23 @@ namespace BahrHidro.UI
         string Summary,
         List<TemplateCheckItem> Items);
 
+    public sealed record RevitFamilySymbolItem(
+        long SymbolId,
+        long FamilyId,
+        string FamilyName,
+        string TypeName,
+        string CategoryName)
+    {
+        public string DisplayName => $"{FamilyName} : {TypeName}";
+    }
+
+    public sealed record RevitSewerManualPickResult(
+        long? ElementId,
+        string ElementDescription,
+        double XM,
+        double YM,
+        double ZM);
+
     public interface IRevitBimBridge
     {
         /// <summary>Seleciona e enquadra no Revit os tubos (ElementIds) de uma linha da tabela de dimensionamento.</summary>
@@ -262,5 +279,8 @@ Task<NetworkCleanupResult> CleanGeneratedNetwork();
         Task<List<RevitJoelhoInfo>> ListarJoelhosDoProjeto();
         Task<string> CatalogarJoelho(long pipeTypeId, long symbolId);
         Task<List<BahrHidro.Core.Catalog.TuboExistenteUi>> ListarTubosDoProjeto();
+        Task<List<RevitFamilySymbolItem>> ListarTiposFamiliaPorFiltro(string categoriaFiltro);
+        Task<EquipmentPlacement3DResult> InserirFamiliaNoPonto3D(Window ownerWindow, long symbolId, string? observacao = null);
+        Task<RevitSewerManualPickResult?> ApontarTuboOuPontoEsgoto(Window ownerWindow, string finalidadeDescricao);
 }
 }

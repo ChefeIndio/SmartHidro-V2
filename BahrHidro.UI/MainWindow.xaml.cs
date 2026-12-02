@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Windows.Input;
 using System;
 using System.Collections.Generic;
@@ -14,6 +14,7 @@ using BahrHidro.Core.Catalog;
 using BahrHidro.Core.Hydraulic;
 using BahrHidro.Core.Hydraulic.Network;
 using BahrHidro.Core.Hydraulic.HotWater;
+using BahrHidro.Core.Hydraulic.Pumping;
 using BahrHidro.Core.Hydraulic.Reservoirs;
 using BahrHidro.Core.Hydraulic.Sewer;
 using BahrHidro.Core.Reporting;
@@ -118,6 +119,9 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
             if (TratamentoEsgotoPainel != null) TratamentoEsgotoPainel.DataContext = _tratamentoEsgotoVm;
             if (BtnCalcularTratamentoEsgoto != null) BtnCalcularTratamentoEsgoto.Command = _tratamentoEsgotoVm.CalcularCommand;
 
+            InicializarCatalogoBombas();
+            InicializarFinalidadesEsgotoManuais();
+
             RainwaterViewControl.CalculoAtualizado += AtualizarResumoPluvialNoMemorial;
             Loaded += async (_, _) => await AtualizarStatusCatalogoInicioAsync();
         }
@@ -139,6 +143,7 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
                 HeaderActionsReservatorios.Visibility = Visibility.Visible;
                 HeaderActionsEsgoto.Visibility = Visibility.Visible;
                 HeaderActionsPluvial.Visibility = Visibility.Visible;
+                await AtualizarTodasListasFamiliasRevitAsync();
                 SalvarDadosRevitButton.Visibility = Visibility.Visible;
                 BtnExtrairBom3D.Visibility = Visibility.Visible;
                 BtnPintarAuditoria3D.Visibility = Visibility.Visible;
@@ -820,53 +825,242 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
 
         private void RecalcularBomba_Click(object sender, RoutedEventArgs e)
         {
-            if (_ultimoResultadoDaRede == null)
-            {
-                MessageBox.Show("Calcule primeiro a rede na aba 'Água Fria (Rede BIM 3D)'.", "Smart Hidro", MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
-            AtualizarPainelBomba();
+            AtualizarPainelBomba(exibirAvisosValidacao: true);
         }
 
-        private void AtualizarPainelBomba()
+        private FuncaoBomba ObterFuncaoBombaSelecionada()
         {
-            if (_ultimoResultadoDaRede == null) return;
+            if (BombaFuncaoComboBox?.SelectedItem is ComboBoxItem item &&
+                item.Tag is string tag &&
+                Enum.TryParse(tag, out FuncaoBomba funcao))
+            {
+                return funcao;
+            }
+            return FuncaoBomba.PressurizadorRede;
+        }
+
+        private void InicializarCatalogoBombas()
+        {
+            AtualizarModelosBombaPorFuncao();
+        }
+
+        private void AtualizarModelosBombaPorFuncao()
+        {
+            if (BombaModeloComboBox == null) return;
+
+            var funcao = ObterFuncaoBombaSelecionada();
+            if (BombaRecalqueInputsPanel != null)
+                BombaRecalqueInputsPanel.Visibility = funcao == FuncaoBomba.BombaRecalque ? Visibility.Visible : Visibility.Collapsed;
+
+            var lista = CatalogoBombas.ObterPorFuncao(funcao).ToList();
+            lista.Add(new BombaComercialSpec(
+                Id: "MANUAL",
+                Marca: "Personalizada",
+                Modelo: "Manual",
+                Funcao: funcao,
+                PotenciaCv: 0,
+                PotenciaWatts: 0,
+                Tensao: "220V",
+                VazaoNominalLps: 0,
+                AmtNominalMca: 0,
+                AmtMaximaMca: 0,
+                RendimentoPercent: 60,
+                DescricaoAplicacao: "Configuração manual pelo projetista.",
+                EhManual: true));
+
+            BombaModeloComboBox.ItemsSource = lista;
+            if (lista.Count > 0)
+                BombaModeloComboBox.SelectedIndex = 0;
+
+            AtualizarVisibilidadePainelManualBomba();
+        }
+
+        private void AtualizarVisibilidadePainelManualBomba()
+        {
+            if (BombaManualPanel == null || BombaModeloComboBox == null) return;
+            bool ehManual = BombaModeloComboBox.SelectedItem is BombaComercialSpec spec && spec.EhManual;
+            BombaManualPanel.Visibility = ehManual ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void BombaFuncaoComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded && BombaModeloComboBox == null) return;
+            AtualizarModelosBombaPorFuncao();
+            AtualizarPainelBomba(exibirAvisosValidacao: false);
+        }
+
+        private void BombaModeloComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            AtualizarVisibilidadePainelManualBomba();
+            if (BombaModeloComboBox?.SelectedItem is BombaComercialSpec spec && !spec.EhManual)
+                AtualizarPainelBomba(exibirAvisosValidacao: false);
+        }
+
+        private BombaComercialSpec? ObterOuValidarBombaSelecionada(FuncaoBomba funcao, bool exibirAvisos)
+        {
+            if (BombaModeloComboBox?.SelectedItem is not BombaComercialSpec selecionado)
+                return null;
+
+            if (!selecionado.EhManual)
+                return selecionado;
+
+            if (!TryParsePtBrDouble(TxtBombaManualPotencia.Text, out double potRaw) || potRaw <= 0)
+            {
+                if (exibirAvisos)
+                    MessageBox.Show("Informe uma potência válida (> 0) para a bomba manual.", "Smart Hidro — Bomba Manual", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return null;
+            }
+
+            string unidade = (CmbBombaManualPotenciaUnidade?.SelectedItem as ComboBoxItem)?.Tag as string ?? "CV";
+            double potCv = unidade.Equals("W", StringComparison.OrdinalIgnoreCase) ? potRaw / 735.5 : potRaw;
+
+            if (!TryParsePtBrDouble(TxtBombaManualVazaoM3h.Text, out double vazaoM3h) || vazaoM3h <= 0)
+            {
+                if (exibirAvisos)
+                    MessageBox.Show("Informe uma vazão nominal válida (> 0 m³/h) para a bomba manual.", "Smart Hidro — Bomba Manual", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return null;
+            }
+
+            if (!TryParsePtBrDouble(TxtBombaManualAmtMax.Text, out double amtMax) || amtMax <= 0)
+            {
+                if (exibirAvisos)
+                    MessageBox.Show("Informe uma AMT máxima válida (> 0 m.c.a.) para a bomba manual.", "Smart Hidro — Bomba Manual", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return null;
+            }
+
+            if (!TryParsePtBrDouble(TxtBombaManualRendimento.Text, out double rendPct) || rendPct <= 0 || rendPct > 100)
+            {
+                if (exibirAvisos)
+                    MessageBox.Show("Informe um rendimento válido (entre 1% e 100%) para a bomba manual.", "Smart Hidro — Bomba Manual", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return null;
+            }
+
+            string tensao = (CmbBombaManualTensao?.SelectedItem as ComboBoxItem)?.Tag as string ?? "220V";
+            return CatalogoBombas.CriarManual(funcao, potCv, tensao, vazaoM3h / 3.6, amtMax, rendPct);
+        }
+
+        private void AtualizarPainelBomba(bool exibirAvisosValidacao = false)
+        {
+            var funcao = ObterFuncaoBombaSelecionada();
 
             try
             {
-                double pressaoMin = TryParsePtBrDouble("1,00", out double pMin) && pMin > 0 ? pMin : 1.0;
-                double rendimento = TryParsePtBrDouble("60", out double rend) && rend > 0 && rend <= 100 ? rend / 100.0 : 0.60;
+                var bombaSpec = ObterOuValidarBombaSelecionada(funcao, exibirAvisosValidacao);
+                if (bombaSpec == null)
+                    return;
 
-                var resultadoBomba = PumpCalculator.Calculate(_ultimoResultadoDaRede, pressaoMin, rendimento);
+                double vazaoProjetoLps;
+                double amtExigidaMca;
+                string refPonto;
+                string refPressaoOuDesnivel;
 
-                BombaNoCriticoText.Text = resultadoBomba.CriticalNodeName;
-                BombaPressaoAtualText.Text = $"{resultadoBomba.CriticalNodeCurrentPressure.ToString("F2", PtBr)} m.c.a.";
-                BombaVazaoText.Text = $"{resultadoBomba.TotalFlowLitersPerSecond.ToString("F2", PtBr)} L/s ({(resultadoBomba.TotalFlowLitersPerSecond * 3.6).ToString("F2", PtBr)} m³/h)";
-
-                if (!resultadoBomba.RequiresPump)
+                if (funcao == FuncaoBomba.PressurizadorRede)
                 {
-                    BombaDiagnosticoText.Text = $"ATENDE POR GRAVIDADE — Todos os pontos possuem pressão acima de {pressaoMin.ToString("F2", PtBr)} m.c.a. Não é necessária bomba pressurizadora.";
-                    BombaDiagnosticoText.Foreground = Brushes.ForestGreen;
-                    BombaAmtText.Text = "0,00 m.c.a. (Gravidade)";
-                    BombaPotenciaText.Text = "Dispensada";
+                    if (_ultimoResultadoDaRede == null)
+                    {
+                        if (exibirAvisosValidacao)
+                            MessageBox.Show("Calcule primeiro a rede na aba '2. Água Fria' para validar o pressurizador.", "Smart Hidro", MessageBoxButton.OK, MessageBoxImage.Information);
+                        return;
+                    }
 
-                    if (MemStatusBombaText != null)
-                        MemStatusBombaText.Text = $"Atende por gravidade (ponto crítico: {resultadoBomba.CriticalNodeName} com {resultadoBomba.CriticalNodeCurrentPressure:F2} m.c.a.).";
+                    double pressaoMin = 1.0;
+                    double rendFracao = Math.Clamp(bombaSpec.RendimentoPercent / 100.0, 0.05, 1.0);
+                    var resultadoBomba = PumpCalculator.Calculate(_ultimoResultadoDaRede, pressaoMin, rendFracao);
+
+                    refPonto = resultadoBomba.CriticalNodeName;
+                    refPressaoOuDesnivel = $"{resultadoBomba.CriticalNodeCurrentPressure.ToString("F2", PtBr)} m.c.a.";
+                    vazaoProjetoLps = resultadoBomba.TotalFlowLitersPerSecond;
+                    amtExigidaMca = resultadoBomba.RequiresPump ? resultadoBomba.RequiredAmtMca : 0.0;
                 }
                 else
                 {
-                    BombaDiagnosticoText.Text = $"PRESSURIZAÇÃO NECESSÁRIA — Pressão insuficiente no ponto '{resultadoBomba.CriticalNodeName}'. Instale conjunto pressurizador.";
-                    BombaDiagnosticoText.Foreground = Brushes.DarkRed;
-                    BombaAmtText.Text = $"{resultadoBomba.RequiredAmtMca.ToString("F2", PtBr)} m.c.a.";
-                    BombaPotenciaText.Text = $"{resultadoBomba.EstimatedPowerCv.ToString("F2", PtBr)} cv";
+                    if (_snapshot.Reservoir == null || _snapshot.Reservoir.CommercialUpperLiters <= 0)
+                    {
+                        if (exibirAvisosValidacao)
+                            MessageBox.Show("Calcule primeiro a etapa '1. Reservatórios' para obter o volume do reservatório superior.", "Smart Hidro", MessageBoxButton.OK, MessageBoxImage.Information);
+                        return;
+                    }
 
-                    if (MemStatusBombaText != null)
-                        MemStatusBombaText.Text = $"Necessária bomba: Q = {resultadoBomba.TotalFlowLitersPerSecond:F2} L/s | AMT = {resultadoBomba.RequiredAmtMca:F2} m.c.a. | {resultadoBomba.EstimatedPowerCv:F2} cv.";
+                    if (!TryParsePtBrDouble(TxtBombaDesnivelM.Text, out double desnivelM) || desnivelM < 0)
+                    {
+                        if (exibirAvisosValidacao)
+                            MessageBox.Show("Informe um desnível cisterna → caixa válido (>= 0 m).", "Smart Hidro", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        return;
+                    }
+
+                    if (!TryParsePtBrDouble(TxtBombaPerdasRecalqueMca.Text, out double perdasMca) || perdasMca < 0)
+                    {
+                        if (exibirAvisosValidacao)
+                            MessageBox.Show("Informe perdas na linha válidas (>= 0 m.c.a.).", "Smart Hidro", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        return;
+                    }
+
+                    var (qRecalque, amtRecalque) = CatalogoBombas.CalcularParametrosRecalque(
+                        _snapshot.Reservoir.CommercialUpperLiters,
+                        desnivelM,
+                        perdasMca);
+
+                    refPonto = $"Recalque p/ Res. Sup. ({_snapshot.Reservoir.CommercialUpperLiters:N0} L)";
+                    refPressaoOuDesnivel = $"Desnível {desnivelM.ToString("F2", PtBr)} m + Perdas {perdasMca.ToString("F2", PtBr)} m.c.a.";
+                    vazaoProjetoLps = qRecalque;
+                    amtExigidaMca = amtRecalque;
                 }
+
+                var validacao = CatalogoBombas.AvaliarAtendimento(bombaSpec, vazaoProjetoLps, amtExigidaMca);
+
+                BombaNoCriticoText.Text = refPonto;
+                BombaPressaoAtualText.Text = refPressaoOuDesnivel;
+                BombaVazaoText.Text = $"{vazaoProjetoLps.ToString("F2", PtBr)} L/s ({(vazaoProjetoLps * 3.6).ToString("F2", PtBr)} m³/h)";
+                BombaRendimentoAplicadoText.Text = $"{validacao.RendimentoAplicadoPercent:F0}% ({bombaSpec.Marca} {bombaSpec.Modelo})";
+
+                BombaStatusBadgeText.Text = validacao.BadgeTexto;
+                BombaDiagnosticoText.Text = validacao.MensagemDetalhada;
+
+                switch (validacao.Status)
+                {
+                    case StatusAtendimentoBomba.DispensadaGravidade:
+                        BombaStatusBadge.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#DCFCE7"));
+                        BombaStatusBadge.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#86EFAC"));
+                        BombaStatusBadgeText.Foreground = Brushes.ForestGreen;
+                        BombaDiagnosticoText.Foreground = Brushes.ForestGreen;
+                        BombaAmtText.Text = "0,00 m.c.a. (Gravidade)";
+                        BombaPotenciaText.Text = "Dispensada";
+                        break;
+
+                    case StatusAtendimentoBomba.AtendeComFolga:
+                        BombaStatusBadge.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#DCFCE7"));
+                        BombaStatusBadge.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#86EFAC"));
+                        BombaStatusBadgeText.Foreground = Brushes.ForestGreen;
+                        BombaDiagnosticoText.Foreground = Brushes.ForestGreen;
+                        BombaAmtText.Text = $"{amtExigidaMca.ToString("F2", PtBr)} m.c.a.";
+                        BombaPotenciaText.Text = $"{validacao.PotenciaHidraulicaNecessariaCv.ToString("F2", PtBr)} CV (Modelo: {bombaSpec.PotenciaCv:0.##} CV)";
+                        break;
+
+                    case StatusAtendimentoBomba.Atende:
+                        BombaStatusBadge.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#DBEAFE"));
+                        BombaStatusBadge.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#93C5FD"));
+                        BombaStatusBadgeText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1D4ED8"));
+                        BombaDiagnosticoText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E40AF"));
+                        BombaAmtText.Text = $"{amtExigidaMca.ToString("F2", PtBr)} m.c.a.";
+                        BombaPotenciaText.Text = $"{validacao.PotenciaHidraulicaNecessariaCv.ToString("F2", PtBr)} CV (Modelo: {bombaSpec.PotenciaCv:0.##} CV)";
+                        break;
+
+                    case StatusAtendimentoBomba.Subdimensionada:
+                        BombaStatusBadge.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FEE2E2"));
+                        BombaStatusBadge.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FCA5A5"));
+                        BombaStatusBadgeText.Foreground = Brushes.DarkRed;
+                        BombaDiagnosticoText.Foreground = Brushes.DarkRed;
+                        BombaAmtText.Text = $"{amtExigidaMca.ToString("F2", PtBr)} m.c.a.";
+                        BombaPotenciaText.Text = $"{validacao.PotenciaHidraulicaNecessariaCv.ToString("F2", PtBr)} CV (Modelo: {bombaSpec.PotenciaCv:0.##} CV)";
+                        break;
+                }
+
+                if (MemStatusBombaText != null)
+                    MemStatusBombaText.Text = $"{validacao.BadgeTexto}: {bombaSpec.Marca} {bombaSpec.Modelo} | Q = {vazaoProjetoLps:F2} L/s | AMT = {amtExigidaMca:F2} m.c.a. | η = {validacao.RendimentoAplicadoPercent:F0}%.";
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Erro ao verificar pressurização:\n{ex.Message}", "Smart Hidro", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show($"Erro ao verificar pressurização/bomba:\n{ex.Message}", "Smart Hidro", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -1017,28 +1211,43 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
                     }
                 }
 
-                if (totalUhc == 0)
+                var resumoManual = CatalogoFinalidadesEsgoto.ConsolidarPontos(_pontosManuaisEsgoto);
+                if (resumoManual.TotalPontos > 0)
                 {
-                    MessageBox.Show("Adicione ou importe pelo menos uma peça de esgoto (UHC) para calcular.", "Smart Hidro", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    totalUhc += resumoManual.TotalUhcAdicional;
+                    if (resumoManual.DnMinimoObrigatorioMm > maiorDiametroPeca)
+                        maiorDiametroPeca = resumoManual.DnMinimoObrigatorioMm;
+                    if (resumoManual.ExigeCaixaGordura) temCozinha = true;
+                    if (resumoManual.ExigeCaixaSifonada) temBanheiroOuServico = true;
+                }
+
+                if (totalUhc == 0 && resumoManual.TotalPontos == 0)
+                {
+                    MessageBox.Show("Adicione ou importe pelo menos uma peça de esgoto (UHC) ou aponte um trecho manual para calcular.", "Smart Hidro", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
 
-                var resultado = SewerCalculator.CalculateBranch(totalUhc, maiorDiametroPeca);
-                EsgotoUhcText.Text = resultado.TotalUhcExact.ToString("0.#", PtBr);
+                double uhcParaCalculo = Math.Max(1.0, totalUhc);
+                var resultado = SewerCalculator.CalculateBranch(uhcParaCalculo, maiorDiametroPeca);
+                double declividadeFinal = Math.Max(resultado.MinimumSlopePercentage, resumoManual.DeclividadeMinimaObrigatoriaPercent);
+
+                EsgotoUhcText.Text = totalUhc.ToString("0.#", PtBr);
                 EsgotoTipoText.Text = resultado.ComponentType;
                 EsgotoDiametroText.Text = $"DN {resultado.RequiredDiameterMm}";
-                EsgotoInclinacaoText.Text = $"{resultado.MinimumSlopePercentage:F1} %";
+                EsgotoInclinacaoText.Text = $"{declividadeFinal:F1} %";
 
                 string itensObrigatorios = "• Linha Recomendada: PVC Esgoto Série Normal (ramais internos) e Série Reforçada (prumadas/subcoletores — Tigre / Amanco).\n• Peças Obrigatórias (NBR 8160):\n";
                 if (temBanheiroOuServico)
                     itensObrigatorios += "  - Caixa Sifonada (DN 100×100×50 ou DN 150×150×50) com grelha para proteção do fecho hídrico;\n";
                 if (temCozinha)
                     itensObrigatorios += "  - Caixa de Gordura obrigatória na saída da pia de cozinha antes da rede coletora;\n";
+                if (resumoManual.TemRamalMaquinaLavar)
+                    itensObrigatorios += "  - Ramal de máquina de lavar / área de serviço isolado contra retorno de espuma;\n";
                 itensObrigatorios += "  - Ramal e Coluna de Ventilação (DN 50 / DN 75) com terminal 30 cm acima da cobertura;\n  - Caixas de Inspeção (CI 60×60 cm) nas mudanças de direção.";
                 EsgotoSugestoesText.Text = itensObrigatorios;
 
                 if (MemStatusEsgotoText != null)
-                    MemStatusEsgotoText.Text = $"Total: {resultado.TotalUhc} UHC | Tubulação: DN {resultado.RequiredDiameterMm} mm | Declividade: {resultado.MinimumSlopePercentage:F1}%.";
+                    MemStatusEsgotoText.Text = $"Total: {totalUhc:0.#} UHC | Tubulação: DN {resultado.RequiredDiameterMm} mm | Declividade: {declividadeFinal:F1}%.";
 
                 int cozinhasDetectadas = _sewerFixtures
                     .Where(f => f.Quantity > 0 && f.Name.Contains("Cozinha", StringComparison.OrdinalIgnoreCase))
@@ -4718,6 +4927,194 @@ VerificarPressaoEstaticaMaximaVrp();
             string msg = BahrHidro.Core.Routing.TracadoEsgotoPlanner.GerarTracadoEsgoto3DCallback?.Invoke()
                          ?? "Conector de Esgoto 3D não inicializado.";
             System.Windows.MessageBox.Show(msg, "Smart Hidro — Traçado 3D Esgoto Sanitário");
+        }
+
+        private readonly List<PontoManualEsgoto> _pontosManuaisEsgoto = new();
+
+        private void InicializarFinalidadesEsgotoManuais()
+        {
+            if (EsgotoFinalidadeManualComboBox != null)
+            {
+                EsgotoFinalidadeManualComboBox.ItemsSource = CatalogoFinalidadesEsgoto.ObterTodas();
+                if (EsgotoFinalidadeManualComboBox.Items.Count > 0)
+                    EsgotoFinalidadeManualComboBox.SelectedIndex = 0;
+            }
+            if (EsgotoPontosManuaisList != null)
+            {
+                EsgotoPontosManuaisList.ItemsSource = _pontosManuaisEsgoto;
+            }
+        }
+
+        private async Task AtualizarTodasListasFamiliasRevitAsync()
+        {
+            await AtualizarListaFamiliasPorCategoriaAsync("reservatorio", ReservatorioFamiliaComboBox);
+            await AtualizarListaFamiliasPorCategoriaAsync("bomba", BombaFamiliaComboBox);
+            await AtualizarListaFamiliasPorCategoriaAsync("esgoto", EsgotoFamiliaComboBox);
+        }
+
+        private async Task AtualizarListaFamiliasPorCategoriaAsync(string categoria, ComboBox? comboBox)
+        {
+            if (_revitBridge == null || comboBox == null) return;
+            try
+            {
+                var itens = await _revitBridge.ListarTiposFamiliaPorFiltro(categoria);
+                long? selecionadoAnterior = comboBox.SelectedValue is long id ? id : null;
+                comboBox.ItemsSource = itens;
+                if (itens.Count > 0)
+                {
+                    var restaurar = selecionadoAnterior.HasValue ? itens.FirstOrDefault(i => i.SymbolId == selecionadoAnterior.Value) : null;
+                    comboBox.SelectedItem = restaurar ?? itens[0];
+                }
+            }
+            catch (Exception exLog)
+            {
+                BahrHidro.Core.Diagnostics.LogLocal.Registrar(exLog, $"AtualizarListaFamiliasPorCategoriaAsync({categoria})");
+            }
+        }
+
+        private async Task CarregarFamiliaRfaECarregarComboAsync(string tituloDialogo, string categoriaFiltro, ComboBox? comboBox)
+        {
+            if (_revitBridge == null)
+            {
+                MessageBox.Show("Abra o Smart Hidro através do Autodesk Revit para carregar famílias (.rfa).", "Smart Hidro BIM", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = tituloDialogo,
+                Filter = "Famílias do Revit (*.rfa)|*.rfa",
+                Multiselect = true
+            };
+            if (dlg.ShowDialog(this) != true || dlg.FileNames.Length == 0) return;
+
+            try
+            {
+                string resumo = await _revitBridge.CarregarFamiliasNoProjeto(dlg.FileNames);
+                await AtualizarListaFamiliasPorCategoriaAsync(categoriaFiltro, comboBox);
+                MessageBox.Show(resumo, "Smart Hidro — Carregar Família (.rfa)", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Não foi possível carregar a família:\n{ex.Message}", "Smart Hidro BIM", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private async Task InserirFamiliaSelecionadaNo3DAsync(ComboBox? comboBox, string? observacao, string tituloErro)
+        {
+            if (_revitBridge == null)
+            {
+                MessageBox.Show("Abra o Smart Hidro através do Autodesk Revit para inserir elementos no modelo 3D.", "Smart Hidro BIM", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            if (comboBox?.SelectedItem is not RevitFamilySymbolItem item)
+            {
+                MessageBox.Show("Carregue e selecione um tipo de família (.rfa) antes de inserir no projeto.", tituloErro, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            try
+            {
+                var res = await _revitBridge.InserirFamiliaNoPonto3D(this, item.SymbolId, observacao);
+                if (res.ElementsCreated > 0)
+                    MessageBox.Show(res.Summary, tituloErro, MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Erro ao inserir família no Revit:\n{ex.Message}", tituloErro, MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private async void CarregarFamiliaReservatorio_Click(object sender, RoutedEventArgs e)
+            => await CarregarFamiliaRfaECarregarComboAsync("Escolha a família de Reservatório (.rfa)", "reservatorio", ReservatorioFamiliaComboBox);
+
+        private async void AtualizarFamiliasReservatorio_Click(object sender, RoutedEventArgs e)
+            => await AtualizarListaFamiliasPorCategoriaAsync("reservatorio", ReservatorioFamiliaComboBox);
+
+        private async void InserirReservatorioFamilia3D_Click(object sender, RoutedEventArgs e)
+        {
+            string obs = _snapshot.Reservoir != null
+                ? $"NBR 5626 | Superior: {_snapshot.Reservoir.CommercialUpperLiters} L | Cisterna: {_snapshot.Reservoir.CommercialLowerLiters} L | Total: {_snapshot.Reservoir.TotalRequiredLiters:F0} L"
+                : "Reservatório Smart Hidro (NBR 5626)";
+            await InserirFamiliaSelecionadaNo3DAsync(ReservatorioFamiliaComboBox, obs, "Smart Hidro — Reservatórios 3D");
+        }
+
+        private async void CarregarFamiliaBomba_Click(object sender, RoutedEventArgs e)
+            => await CarregarFamiliaRfaECarregarComboAsync("Escolha a família de Bomba / Pressurizador (.rfa)", "bomba", BombaFamiliaComboBox);
+
+        private async void AtualizarFamiliasBomba_Click(object sender, RoutedEventArgs e)
+            => await AtualizarListaFamiliasPorCategoriaAsync("bomba", BombaFamiliaComboBox);
+
+        private async void InserirBombaFamilia3D_Click(object sender, RoutedEventArgs e)
+        {
+            string obs = (BombaModeloComboBox?.SelectedItem is BombaComercialSpec b && !b.EhManual)
+                ? $"{b.Marca} {b.Modelo} ({b.PotenciaCv:0.##} CV)"
+                : "Motobomba / Pressurizador Smart Hidro";
+            await InserirFamiliaSelecionadaNo3DAsync(BombaFamiliaComboBox, obs, "Smart Hidro — Bomba / Pressurização 3D");
+        }
+
+        private async void CarregarFamiliaEsgoto_Click(object sender, RoutedEventArgs e)
+            => await CarregarFamiliaRfaECarregarComboAsync("Escolha as famílias de Esgoto (.rfa)", "esgoto", EsgotoFamiliaComboBox);
+
+        private async void AtualizarFamiliasEsgoto_Click(object sender, RoutedEventArgs e)
+            => await AtualizarListaFamiliasPorCategoriaAsync("esgoto", EsgotoFamiliaComboBox);
+
+        private async void InserirFamiliaEsgoto3D_Click(object sender, RoutedEventArgs e)
+            => await InserirFamiliaSelecionadaNo3DAsync(EsgotoFamiliaComboBox, "Componente de Esgoto Sanitário (NBR 8160)", "Smart Hidro — Esgoto 3D");
+
+        private async void ApontarTuboEsgotoManual_Click(object sender, RoutedEventArgs e)
+        {
+            if (_revitBridge == null)
+            {
+                MessageBox.Show("Abra o Smart Hidro através do Autodesk Revit para apontar tubos ou pontos na planta/3D.", "Smart Hidro BIM", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            if (EsgotoFinalidadeManualComboBox?.SelectedItem is not EspecificacaoFinalidadeEsgoto spec)
+            {
+                MessageBox.Show("Selecione obrigatoriamente a finalidade/função do tubo (NBR 8160) antes de apontar no modelo.", "Smart Hidro — Seleção Manual", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            try
+            {
+                var pick = await _revitBridge.ApontarTuboOuPontoEsgoto(this, spec.TituloExibicao);
+                if (pick == null) return;
+
+                var novoPonto = new PontoManualEsgoto(
+                    Guid.NewGuid(),
+                    spec.Finalidade,
+                    pick.ElementDescription,
+                    pick.ElementId,
+                    pick.XM,
+                    pick.YM,
+                    pick.ZM);
+
+                _pontosManuaisEsgoto.Add(novoPonto);
+                EsgotoPontosManuaisList?.Items.Refresh();
+
+                CalcularEsgoto_Click(sender, e);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Erro ao apontar trecho/ponto de esgoto:\n{ex.Message}", "Smart Hidro — Esgoto", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void RemoverPontoManualEsgoto_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag is Guid id)
+            {
+                _pontosManuaisEsgoto.RemoveAll(p => p.Id == id);
+                EsgotoPontosManuaisList?.Items.Refresh();
+            }
+        }
+
+        private void LimparPontosManuaisEsgoto_Click(object sender, RoutedEventArgs e)
+        {
+            _pontosManuaisEsgoto.Clear();
+            EsgotoPontosManuaisList?.Items.Refresh();
         }
 
     }

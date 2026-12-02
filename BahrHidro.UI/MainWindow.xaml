@@ -1,4 +1,4 @@
-﻿<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:local="clr-namespace:BahrHidro.UI" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="BahrHidro.UI.MainWindow" Title="Smart Hidro - Engenharia Hidráulica e BIM • " WindowStartupLocation="CenterScreen" Background="#F1F5F9" FontFamily="Segoe UI" ResizeMode="CanResize" MinWidth="1000" MinHeight="560" WindowState="Maximized" UseLayoutRounding="True" SnapsToDevicePixels="True">
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:local="clr-namespace:BahrHidro.UI" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="BahrHidro.UI.MainWindow" Title="Smart Hidro - Engenharia Hidráulica e BIM • " WindowStartupLocation="CenterScreen" Background="#F1F5F9" FontFamily="Segoe UI" ResizeMode="CanResize" MinWidth="1000" MinHeight="560" WindowState="Maximized" UseLayoutRounding="True" SnapsToDevicePixels="True">
 
     <Window.Resources>
         <SolidColorBrush x:Key="BhBgCanvas" Color="#F1F5F9" />
@@ -168,7 +168,7 @@
                                 <TextBlock x:Name="ActiveStepBadgeText" Text="Visão Geral do Fluxo" FontSize="11" FontWeight="SemiBold" Foreground="#D97724" />
                             </Border>
                         </StackPanel>
-                        <TextBlock Text="Copiloto de Engenharia Hidrossanitária • ABNT NBR 5626 / 8160 / 10844 / 15569 / 17076 • By Frederico Bahr" FontSize="11" Foreground="#64748B" />
+                        <TextBlock Text="Copiloto de Engenharia Hidrossanitária • ABNT NBR 5626 / 8160 / 10844 / 15569 / 17076" FontSize="11" Foreground="#64748B" />
                     </StackPanel>
                 </StackPanel>
 
@@ -241,7 +241,7 @@
         <Border Margin="12" Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" VerticalAlignment="Stretch">
             <Grid VerticalAlignment="Stretch">
                 
-                <ScrollViewer x:Name="MainPagesScrollViewer" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Padding="0"><Grid VerticalAlignment="Stretch"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,12,24" Visibility="{Binding Visibility, ElementName=PanelInicio}" VerticalAlignment="Stretch"><ScrollViewer x:Name="PanelInicio" Visibility="Visible" VerticalScrollBarVisibility="Auto" Padding="24" Margin="0,0,0,24" HorizontalScrollBarVisibility="Disabled" VerticalAlignment="Stretch">
+                <ScrollViewer x:Name="MainPagesScrollViewer" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Padding="0"><Grid VerticalAlignment="Stretch"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Padding="0,0,12,24" Visibility="{Binding Visibility, ElementName=PanelInicio}" VerticalAlignment="Stretch"><ScrollViewer x:Name="PanelInicio" Visibility="Visible" VerticalScrollBarVisibility="Auto" Padding="24" Margin="0,0,0,24" HorizontalScrollBarVisibility="Auto" VerticalAlignment="Stretch">
                                 <StackPanel MaxWidth="1100" HorizontalAlignment="Left">
                                     <!-- HERO BANNER COM AUTORIA -->
                                     <Border Background="#0F172A" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="12" Padding="24" Margin="0,0,0,18">
@@ -252,11 +252,8 @@
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Grid.Column="0">
                                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                                    <Border Background="#F28C38" CornerRadius="4" Padding="8,3" Margin="0,0,10,0">
+                                                    <Border Background="#F28C38" CornerRadius="4" Padding="8,3">
                                                         <TextBlock Text="FLUXO GUIADO DE PROJETO BIM" Foreground="#FFFFFF" FontSize="10.5" FontWeight="Bold" />
-                                                    </Border>
-                                                    <Border Background="#1E293B" BorderBrush="#F28C38" BorderThickness="1" CornerRadius="4" Padding="8,2">
-                                                        <TextBlock Text="PRODUCED BY FREDERICO BAHR" Foreground="#FDBA74" FontSize="10.5" FontWeight="SemiBold" />
                                                     </Border>
                                                 </StackPanel>
 
@@ -308,10 +305,10 @@
                                                         <Border Background="#FFF3E8" BorderBrush="#FDBA74" BorderThickness="1" CornerRadius="4" Padding="7,2" Margin="0,0,8,0">
                                                             <TextBlock Text="ETAPA 02" FontSize="10.5" FontWeight="Bold" Foreground="#C26619" />
                                                         </Border>
-                                                        <TextBlock Text="Água Fria &amp; Bomba" FontSize="14.5" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center" />
+                                                        <TextBlock Text="Água Fria" FontSize="14.5" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center" />
                                                     </StackPanel>
                                                 </DockPanel>
-                                                <TextBlock x:Name="InicioRedeStatusText" Text="Audita o traçado do Revit, dimensiona bitolas por ΣP, verifica pressões/velocidades e pressurizador." FontSize="12" Foreground="#475569" TextWrapping="Wrap" Height="46" Margin="0,0,0,6" />
+                                                <TextBlock x:Name="InicioRedeStatusText" Text="Audita o traçado do Revit, dimensiona bitolas por ΣP e verifica pressões e velocidades." FontSize="12" Foreground="#475569" TextWrapping="Wrap" Height="46" Margin="0,0,0,6" />
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="*" />
@@ -446,21 +443,13 @@
                                                 <TextBlock Text="SMART HIDRO BIM" FontSize="11.5" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center" />
                                                 <TextBlock Text="  •  Engenharia Hidrossanitária &amp; Light Steel Framing" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center" />
                                             </StackPanel>
-
-                                            <Border Grid.Column="1" Background="#FFF7ED" BorderBrush="#FDBA74" BorderThickness="1" CornerRadius="6" Padding="12,5" VerticalAlignment="Center">
-                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <TextBlock Text="Desenvolvido por " FontSize="11.5" Foreground="#9A3412" VerticalAlignment="Center" />
-                                                    <TextBlock Text="Frederico Bahr" FontSize="11.5" FontWeight="Bold" Foreground="#C26619" VerticalAlignment="Center" />
-                                                    <TextBlock Text="  •  Produced by Frederico Bahr" FontSize="11" FontStyle="Italic" Foreground="#9A3412" VerticalAlignment="Center" />
-                                                </StackPanel>
-                                            </Border>
                                         </Grid>
                                     </Border>
                                 </StackPanel>
                             </ScrollViewer>
 
                 
-                </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled" Padding="0" Visibility="{Binding Visibility, ElementName=PanelVistas3DVivas}" VerticalAlignment="Stretch"><DockPanel x:Name="PanelVistas3DVivas" Visibility="Collapsed" Margin="0,0,0,24" VerticalAlignment="Stretch">
+                </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto" Padding="0" Visibility="{Binding Visibility, ElementName=PanelVistas3DVivas}" VerticalAlignment="Stretch"><DockPanel x:Name="PanelVistas3DVivas" Visibility="Collapsed" Margin="0,0,0,24" VerticalAlignment="Stretch">
                     <Border DockPanel.Dock="Top" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,14">
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="Pranchas Executivas ABNT &amp; Isométricos 3D Cotados" FontSize="17" FontWeight="Bold" Foreground="#0F172A" />
@@ -476,7 +465,7 @@
                         </DockPanel>
                     </Border>
 
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,18" HorizontalScrollBarVisibility="Disabled" VerticalAlignment="Stretch">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,18" HorizontalScrollBarVisibility="Auto" VerticalAlignment="Stretch">
                         <Grid MaxWidth="1080" HorizontalAlignment="Left" VerticalAlignment="Stretch">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="1.1*" />
@@ -484,7 +473,7 @@
                                 <ColumnDefinition Width="1*" />
                             </Grid.ColumnDefinitions>
 
-                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,12" VerticalAlignment="Stretch"><StackPanel Margin="0,0,0,16"><Border Background="#F8FAFC" BorderBrush="#F28C38" BorderThickness="1.5" CornerRadius="8" Padding="14" Margin="0,0,0,14">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Padding="0,0,6,12" VerticalAlignment="Stretch"><StackPanel Margin="0,0,0,16"><Border Background="#F8FAFC" BorderBrush="#F28C38" BorderThickness="1.5" CornerRadius="8" Padding="14" Margin="0,0,0,14">
                                     <StackPanel>
                                         <TextBlock Text="GERAÇÃO DE VISTAS ISOMÉTRICAS (2D E 3D) &amp; PRANCHA EXECUTIVA ABNT (HID-01)" FontSize="12" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,4" />
                                         <TextBlock Text="Escolha o formato das vistas isométricas (2D em projeção 30° ABNT, 3D BIM ou ambos) e gere apenas as vistas ou a prancha HID-01 completa." FontSize="11.5" Foreground="#475569" TextWrapping="Wrap" Margin="0,0,0,10" />
@@ -555,7 +544,7 @@
                 </DockPanel>
 
                 
-                </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled" Padding="0" Visibility="{Binding Visibility, ElementName=PanelTracado3D}" VerticalAlignment="Stretch"><DockPanel x:Name="PanelTracado3D" Visibility="Collapsed" Margin="0,0,0,24" VerticalAlignment="Stretch">
+                </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto" Padding="0" Visibility="{Binding Visibility, ElementName=PanelTracado3D}" VerticalAlignment="Stretch"><DockPanel x:Name="PanelTracado3D" Visibility="Collapsed" Margin="0,0,0,24" VerticalAlignment="Stretch">
                     <Border DockPanel.Dock="Top" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,14">
                         <DockPanel>
                             <StackPanel x:Name="HeaderActionsTracado3D" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
@@ -569,7 +558,7 @@
                         </DockPanel>
                     </Border>
 
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,18" HorizontalScrollBarVisibility="Disabled" VerticalAlignment="Stretch">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,18" HorizontalScrollBarVisibility="Auto" VerticalAlignment="Stretch">
                         <Grid MaxWidth="1160" HorizontalAlignment="Left">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="0.95*" />
@@ -815,7 +804,7 @@
                 </DockPanel>
 
                 
-                </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled" Padding="0" Visibility="{Binding Visibility, ElementName=PanelAguaFria}" VerticalAlignment="Stretch"><DockPanel x:Name="PanelAguaFria" Visibility="Collapsed" Margin="0,0,0,24" VerticalAlignment="Stretch">
+                </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto" Padding="0" Visibility="{Binding Visibility, ElementName=PanelAguaFria}" VerticalAlignment="Stretch"><DockPanel x:Name="PanelAguaFria" Visibility="Collapsed" Margin="0,0,0,24" VerticalAlignment="Stretch">
                     
                     <Border DockPanel.Dock="Top" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,12">
                         <StackPanel>
@@ -853,7 +842,7 @@
                         </DockPanel>
                     </Border>
 
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,18" HorizontalScrollBarVisibility="Disabled" VerticalAlignment="Stretch">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,18" HorizontalScrollBarVisibility="Auto" VerticalAlignment="Stretch">
                         <StackPanel>
                             
                             <Grid Margin="0,0,0,16">
@@ -1134,7 +1123,7 @@
                 </DockPanel>
 
                 
-                </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled" Padding="0" Visibility="{Binding Visibility, ElementName=PanelBomba}" VerticalAlignment="Stretch"><DockPanel x:Name="PanelBomba" Visibility="Collapsed" Margin="0,0,0,24" VerticalAlignment="Stretch">
+                </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto" Padding="0" Visibility="{Binding Visibility, ElementName=PanelBomba}" VerticalAlignment="Stretch"><DockPanel x:Name="PanelBomba" Visibility="Collapsed" Margin="0,0,0,24" VerticalAlignment="Stretch">
                     <Border DockPanel.Dock="Top" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,14">
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="Pressurização &amp; Dimensionamento de Bomba (NBR 5626)" FontSize="18" FontWeight="Bold" Foreground="#0F172A" />
@@ -1149,41 +1138,124 @@
                         </DockPanel>
                     </Border>
 
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,18" HorizontalScrollBarVisibility="Disabled" VerticalAlignment="Stretch">
-                        <Grid MaxWidth="1040" HorizontalAlignment="Left">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,18" HorizontalScrollBarVisibility="Auto" VerticalAlignment="Stretch">
+                        <Grid MaxWidth="1120" HorizontalAlignment="Left">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="1*" />
-                                <ColumnDefinition Width="20" />
                                 <ColumnDefinition Width="1.15*" />
+                                <ColumnDefinition Width="20" />
+                                <ColumnDefinition Width="1*" />
                             </Grid.ColumnDefinitions>
 
-                                                        
                             <Border Grid.Column="0" x:Name="BombaStatusCard" Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="18" VerticalAlignment="Top">
                                 <StackPanel>
-                                    <DockPanel Margin="0,0,0,10">
+                                    <DockPanel Margin="0,0,0,12">
                                         <Button DockPanel.Dock="Right" Content="Recalcular" Style="{StaticResource SecondaryButton}" Height="28" Padding="10,0" Click="RecalcularBomba_Click" />
-                                        <TextBlock Text="Diagnóstico e Dimensionamento" FontSize="15" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center" />
+                                        <TextBlock Text="Diagnóstico, Seleção &amp; Validação da Bomba" FontSize="15" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center" />
                                     </DockPanel>
 
-                                    <TextBlock x:Name="BombaDiagnosticoText" Text="Calcule a rede de Água Fria para verificar automaticamente a necessidade de pressurização." FontWeight="Bold" FontSize="13" Foreground="#475569" TextWrapping="Wrap" Margin="0,0,0,14" />
+                                    <TextBlock Text="1. Função da Bomba" FontWeight="SemiBold" FontSize="12" Foreground="#334155" Margin="0,0,0,4" />
+                                    <ComboBox x:Name="BombaFuncaoComboBox" Padding="6,5" Margin="0,0,0,10" SelectedIndex="0" SelectionChanged="BombaFuncaoComboBox_SelectionChanged">
+                                        <ComboBoxItem Content="Pressurizador de Rede (pós-caixa superior)" Tag="PressurizadorRede" />
+                                        <ComboBoxItem Content="Bomba de Recalque (cisterna → reservatório superior)" Tag="BombaRecalque" />
+                                    </ComboBox>
+
+                                    <Grid x:Name="BombaRecalqueInputsPanel" Visibility="Collapsed" Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="12" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Desnível Cisterna → Caixa (m)" FontSize="11.5" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,3" />
+                                            <TextBox x:Name="TxtBombaDesnivelM" Text="6,00" Padding="6,4" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Perdas na Linha (m.c.a.)" FontSize="11.5" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,3" />
+                                            <TextBox x:Name="TxtBombaPerdasRecalqueMca" Text="2,50" Padding="6,4" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBlock Text="2. Modelo Comercial ou Manual" FontWeight="SemiBold" FontSize="12" Foreground="#334155" Margin="0,0,0,4" />
+                                    <ComboBox x:Name="BombaModeloComboBox" DisplayMemberPath="NomeExibicao" Padding="6,5" Margin="0,0,0,10" SelectionChanged="BombaModeloComboBox_SelectionChanged" />
+
+                                    <Border x:Name="BombaManualPanel" Visibility="Collapsed" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <TextBlock Text="PARÂMETROS MANUAIS DO MOTOR E BOMBA" FontSize="11" FontWeight="Bold" Foreground="#475569" Margin="0,0,0,8" />
+                                            <Grid Margin="0,0,0,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="10" />
+                                                    <ColumnDefinition Width="85" />
+                                                    <ColumnDefinition Width="10" />
+                                                    <ColumnDefinition Width="95" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0">
+                                                    <TextBlock Text="Potência do Motor" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,3" />
+                                                    <TextBox x:Name="TxtBombaManualPotencia" Padding="6,4" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2">
+                                                    <TextBlock Text="Unidade" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,3" />
+                                                    <ComboBox x:Name="CmbBombaManualPotenciaUnidade" SelectedIndex="0" Padding="4,4">
+                                                        <ComboBoxItem Content="CV" Tag="CV" />
+                                                        <ComboBoxItem Content="W" Tag="W" />
+                                                    </ComboBox>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="4">
+                                                    <TextBlock Text="Tensão" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,3" />
+                                                    <ComboBox x:Name="CmbBombaManualTensao" SelectedIndex="1" Padding="4,4">
+                                                        <ComboBoxItem Content="127V" Tag="127V" />
+                                                        <ComboBoxItem Content="220V" Tag="220V" />
+                                                    </ComboBox>
+                                                </StackPanel>
+                                            </Grid>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="10" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="10" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0">
+                                                    <TextBlock Text="Vazão Nominal (m³/h)" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,3" />
+                                                    <TextBox x:Name="TxtBombaManualVazaoM3h" Padding="6,4" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2">
+                                                    <TextBlock Text="AMT Máx. (m.c.a.)" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,3" />
+                                                    <TextBox x:Name="TxtBombaManualAmtMax" Padding="6,4" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="4">
+                                                    <TextBlock Text="Rendimento (%)" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,3" />
+                                                    <TextBox x:Name="TxtBombaManualRendimento" Padding="6,4" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border x:Name="BombaStatusBadge" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="5" Padding="10,6" Margin="0,0,0,10">
+                                        <TextBlock x:Name="BombaStatusBadgeText" Text="AGUARDANDO CÁLCULO" FontWeight="Bold" FontSize="12" Foreground="#475569" />
+                                    </Border>
+
+                                    <TextBlock x:Name="BombaDiagnosticoText" Text="Calcule a rede de Água Fria (Pressurizador) ou Reservatórios (Recalque) e clique em Recalcular para validar o equipamento." FontWeight="SemiBold" FontSize="12.5" Foreground="#475569" TextWrapping="Wrap" Margin="0,0,0,12" />
 
                                     <Grid Margin="0,0,0,14">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="210" />
+                                            <ColumnDefinition Width="215" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <Grid.RowDefinitions>
-                                            <RowDefinition Height="28" />
-                                            <RowDefinition Height="28" />
-                                            <RowDefinition Height="28" />
-                                            <RowDefinition Height="28" />
-                                            <RowDefinition Height="28" />
+                                            <RowDefinition Height="26" />
+                                            <RowDefinition Height="26" />
+                                            <RowDefinition Height="26" />
+                                            <RowDefinition Height="26" />
+                                            <RowDefinition Height="26" />
+                                            <RowDefinition Height="26" />
                                         </Grid.RowDefinitions>
 
-                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Ponto Crítico (Mais Desfavorável):" FontWeight="SemiBold" />
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Ponto Crítico / Referência:" FontWeight="SemiBold" />
                                         <TextBlock Grid.Row="0" Grid.Column="1" x:Name="BombaNoCriticoText" Text="--" />
 
-                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Pressão Atual no Ponto Crítico:" FontWeight="SemiBold" />
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Pressão Atual / Desnível:" FontWeight="SemiBold" />
                                         <TextBlock Grid.Row="1" Grid.Column="1" x:Name="BombaPressaoAtualText" Text="--" />
 
                                         <TextBlock Grid.Row="2" Grid.Column="0" Text="Vazão de Projeto (Q):" FontWeight="SemiBold" />
@@ -1192,31 +1264,51 @@
                                         <TextBlock Grid.Row="3" Grid.Column="0" Text="Altura Manométrica (AMT):" FontWeight="Bold" />
                                         <TextBlock Grid.Row="3" Grid.Column="1" x:Name="BombaAmtText" Text="--" FontWeight="Bold" Foreground="#F28C38" />
 
-                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Potência Comercial Estimada:" FontWeight="Bold" />
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Potência Necessária (η Real):" FontWeight="Bold" />
                                         <TextBlock Grid.Row="4" Grid.Column="1" x:Name="BombaPotenciaText" Text="--" FontWeight="Bold" Foreground="#F28C38" />
+
+                                        <TextBlock Grid.Row="5" Grid.Column="0" Text="Rendimento da Bomba (η):" FontWeight="SemiBold" />
+                                        <TextBlock Grid.Row="5" Grid.Column="1" x:Name="BombaRendimentoAplicadoText" Text="--" />
                                     </Grid>
 
                                     <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="5" Padding="10">
-                                        <TextBlock FontSize="11.5" Foreground="#475569" TextWrapping="Wrap" LineHeight="17" Text="Critério Normativo Automático (ABNT NBR 5626): Pressão dinâmica mínima de 1,00 m.c.a. (10 kPa) e rendimento padrão do conjunto de 60%. Ao atender o ponto crítico (aparelho mais alto/distante com menor pressão), todo o restante do sistema é atendido automaticamente." />
+                                        <TextBlock FontSize="11.5" Foreground="#475569" TextWrapping="Wrap" LineHeight="17" Text="Critério Normativo (ABNT NBR 5626): Pressão dinâmica mínima de 1,00 m.c.a. (10 kPa). O cálculo de atendimento usa o rendimento real (η) do modelo selecionado ou informado manualmente." />
                                     </Border>
                                 </StackPanel>
                             </Border>
 
+                            <StackPanel Grid.Column="2">
+                                <Border Background="#FFFFFF" BorderBrush="#F28C38" BorderThickness="1.5" CornerRadius="6" Padding="16" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <TextBlock Text="FAMÍLIAS DE BOMBA / PRESSURIZADOR &amp; INSERÇÃO 3D" FontSize="12.5" FontWeight="Bold" Foreground="#C26619" Margin="0,0,0,8" />
+                                        <TextBlock Text="Carregue famílias (.rfa) no projeto Revit e posicione o equipamento diretamente no ponto desejado." FontSize="11.5" Foreground="#475569" TextWrapping="Wrap" Margin="0,0,0,10" />
+                                        <Button Content="Carregar Família de Bomba / Pressurizador (.rfa)" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Stretch" Margin="0,0,0,8" Click="CarregarFamiliaBomba_Click" />
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="8" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox x:Name="BombaFamiliaComboBox" Grid.Column="0" DisplayMemberPath="DisplayName" SelectedValuePath="SymbolId" Padding="6,5" />
+                                            <Button Grid.Column="2" Content="↻" ToolTip="Atualizar famílias carregadas do Revit" Style="{StaticResource SecondaryButton}" Width="34" Padding="0" Click="AtualizarFamiliasBomba_Click" />
+                                        </Grid>
+                                        <Button Content="Inserir Bomba no Projeto (3D)" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Stretch" Click="InserirBombaFamilia3D_Click" />
+                                    </StackPanel>
+                                </Border>
 
-
-                            
-                            <Border Grid.Column="2" Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="1" CornerRadius="6" Padding="18" VerticalAlignment="Top">
-                                <StackPanel>
-                                    <TextBlock Text="SUGESTÕES COMERCIAIS &amp; PEÇAS OBRIGATÓRIAS" FontSize="13" FontWeight="Bold" Foreground="#166534" Margin="0,0,0,10" />
-                                    <TextBlock x:Name="BombaSugestoesText" TextWrapping="Wrap" FontSize="13" Foreground="#14532D" LineHeight="20" Text="• Equipamento Recomendado: Pressurizador silencioso com inversor de frequência ou fluxostato automático (ex.: Grundfos Scala2 / CMB, Komeco TP40/TP80, Rowa Tango/Press).&#10;&#10;• Peças Obrigatórias no Barrilete (NBR 5626):&#10;  1. Válvula de retenção horizontal/vertical na sucção e no recalque;&#10;  2. Registros de esfera/gaveta antes e depois da bomba para manutenção;&#10;  3. By-pass com válvula de retenção para abastecimento por gravidade em falta de energia;&#10;  4. Manômetro com registro na saída do recalque;&#10;  5. Uniões e juntas flexíveis antivibração (essencial em estruturas Light Steel Framing)." />
-                                </StackPanel>
-                            </Border>
+                                <Border Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="1" CornerRadius="6" Padding="18" VerticalAlignment="Top">
+                                    <StackPanel>
+                                        <TextBlock Text="SUGESTÕES COMERCIAIS &amp; PEÇAS OBRIGATÓRIAS" FontSize="13" FontWeight="Bold" Foreground="#166534" Margin="0,0,0,10" />
+                                        <TextBlock x:Name="BombaSugestoesText" TextWrapping="Wrap" FontSize="13" Foreground="#14532D" LineHeight="20" Text="• Pressurizadores: Grundfos (Scala2/CMB), Rowa (Tango/Press), Komeco (TP40/TP80), Syllent (silenciosa LSF), Texius e Lorenzetti.&#10;• Recalque: Schneider, Dancor e Thebe (1/2 CV a 1,5 CV).&#10;&#10;• Peças Obrigatórias no Barrilete (NBR 5626):&#10;  1. Válvula de retenção horizontal/vertical na sucção e no recalque;&#10;  2. Registros de esfera/gaveta antes e depois da bomba para manutenção;&#10;  3. By-pass com válvula de retenção para abastecimento por gravidade em falta de energia;&#10;  4. Manômetro com registro na saída do recalque;&#10;  5. Uniões e juntas flexíveis antivibração (essencial em estruturas Light Steel Framing)." />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
                         </Grid>
                     </ScrollViewer>
                 </DockPanel>
 
                 
-                </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled" Padding="0" Visibility="{Binding Visibility, ElementName=PanelAguaQuente}" VerticalAlignment="Stretch"><DockPanel x:Name="PanelAguaQuente" Visibility="Collapsed" Margin="0,0,0,24" VerticalAlignment="Stretch">
+                </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto" Padding="0" Visibility="{Binding Visibility, ElementName=PanelAguaQuente}" VerticalAlignment="Stretch"><DockPanel x:Name="PanelAguaQuente" Visibility="Collapsed" Margin="0,0,0,24" VerticalAlignment="Stretch">
                     <Border DockPanel.Dock="Top" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,14">
                         <DockPanel>
                             <StackPanel x:Name="HeaderActionsAguaQuente" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
@@ -1241,7 +1333,7 @@
                         </DockPanel>
                     </Border>
 
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,18" HorizontalScrollBarVisibility="Disabled" VerticalAlignment="Stretch">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,18" HorizontalScrollBarVisibility="Auto" VerticalAlignment="Stretch">
                         <Grid MaxWidth="1060" HorizontalAlignment="Left">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="1*" />
@@ -1416,7 +1508,7 @@
                 </DockPanel>
 
                 
-                </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled" Padding="0" Visibility="{Binding Visibility, ElementName=PanelReservatorios}" VerticalAlignment="Stretch"><DockPanel x:Name="PanelReservatorios" Visibility="Collapsed" Margin="0,0,0,24" VerticalAlignment="Stretch">
+                </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto" Padding="0" Visibility="{Binding Visibility, ElementName=PanelReservatorios}" VerticalAlignment="Stretch"><DockPanel x:Name="PanelReservatorios" Visibility="Collapsed" Margin="0,0,0,24" VerticalAlignment="Stretch">
                     <Border DockPanel.Dock="Top" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,14">
                         <DockPanel>
                             <StackPanel x:Name="HeaderActionsReservatorios" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
@@ -1437,7 +1529,7 @@
                         </DockPanel>
                     </Border>
 
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,18" HorizontalScrollBarVisibility="Disabled" VerticalAlignment="Stretch">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,18" HorizontalScrollBarVisibility="Auto" VerticalAlignment="Stretch">
                         <Grid MaxWidth="1060" HorizontalAlignment="Left">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="1*" />
@@ -1539,6 +1631,25 @@
                                         <TextBlock x:Name="CaixaDiagnostico3DText" Text="Clique em 'Detectar Reservatório &amp; Rua (3D)' ou calcule para verificar se a pressão da rua abastece diretamente o reservatório superior." FontSize="12.5" Foreground="#C26619" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </Border>
+
+                                <Border Background="#FFFFFF" BorderBrush="#F28C38" BorderThickness="1.5" CornerRadius="6" Padding="16" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <TextBlock Text="FAMÍLIAS DE RESERVATÓRIO &amp; INSERÇÃO 3D (REVIT)" FontSize="12" FontWeight="Bold" Foreground="#C26619" Margin="0,0,0,6" />
+                                        <TextBlock Text="Carregue famílias (.rfa) de caixa d'água/cisterna no projeto ativo e posicione no ponto/nível desejado usando o volume dimensionado." FontSize="11.5" Foreground="#475569" TextWrapping="Wrap" Margin="0,0,0,10" />
+                                        <Button Content="Carregar Família de Reservatório (.rfa)" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Stretch" Margin="0,0,0,8" Click="CarregarFamiliaReservatorio_Click" />
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="8" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox x:Name="ReservatorioFamiliaComboBox" Grid.Column="0" DisplayMemberPath="DisplayName" SelectedValuePath="SymbolId" Padding="6,5" />
+                                            <Button Grid.Column="2" Content="↻" ToolTip="Atualizar famílias carregadas do Revit" Style="{StaticResource SecondaryButton}" Width="34" Padding="0" Click="AtualizarFamiliasReservatorio_Click" />
+                                        </Grid>
+                                        <Button Content="Criar e Inserir Reservatório no Projeto (3D)" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Stretch" Click="InserirReservatorioFamilia3D_Click" />
+                                    </StackPanel>
+                                </Border>
+
                                 <Border Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="1" CornerRadius="6" Padding="18">
                                 <StackPanel>
                                     <TextBlock Text="SUGESTÕES COMERCIAIS &amp; PEÇAS OBRIGATÓRIAS (RESERVAÇÃO)" FontSize="13" FontWeight="Bold" Foreground="#166534" Margin="0,0,0,10" />
@@ -1552,99 +1663,15 @@
                 </DockPanel>
 
                 
-                </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled" Padding="0" Visibility="{Binding Visibility, ElementName=PanelEsgoto}" VerticalAlignment="Stretch"><DockPanel x:Name="PanelEsgoto" Visibility="Collapsed" Margin="0,0,0,24" VerticalAlignment="Stretch">
+                </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto" Padding="0" Visibility="{Binding Visibility, ElementName=PanelEsgoto}" VerticalAlignment="Stretch"><DockPanel x:Name="PanelEsgoto" Visibility="Collapsed" Margin="0,0,0,24" VerticalAlignment="Stretch">
                     <Border DockPanel.Dock="Top" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,14">
                         <DockPanel>
-                            <StackPanel x:Name="HeaderActionsEsgoto" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
-                                <Button Content="Dimensionar &amp; Aplicar 3D (NBR 8160)" Style="{StaticResource RevitApplyButton}" Margin="0,0,6,0" Click="DimensionarEsgoto3DRevit_Click" />
-                                <Button Content="Esquema Vertical" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0" Click="GerarEsquemaVertical_Click" />
-                                <Button Content="Ler Aparelhos" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0" Click="ImportarEsgotoAutoRevit_Click" />
-                                <Button Content="Selecionar no 3D" Style="{StaticResource SecondaryButton}" Click="ImportarEsgotoRevit_Click" />
-                            
-                                    <!-- DIMENSIONAMENTO DE FOSSA SÉPTICA, FILTRO ANAERÓBIO E SUMIDOURO (NBR 7229 / NBR 13969) -->
-                                    <Border x:Name="CardTratamentoEsgotoNBR" Background="#FFFFFF" BorderBrush="#F28C38" BorderThickness="1.5" CornerRadius="10" Padding="18" Margin="0,14,0,16">
-                                        <StackPanel>
-                                            <DockPanel Margin="0,0,0,6">
-                                                <Border DockPanel.Dock="Right" Background="#FFF3E8" BorderBrush="#FDBA74" BorderThickness="1" CornerRadius="4" Padding="8,2">
-                                                    <TextBlock Text="ABNT NBR 7229 &amp; NBR 13969" FontSize="10.5" FontWeight="Bold" Foreground="#C26619" />
-                                                </Border>
-                                                <TextBlock Text="TRATAMENTO INDIVIDUAL: FOSSA SÉPTICA, FILTRO ANAERÓBIO &amp; SUMIDOURO" FontSize="13.5" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center" />
-                                            </DockPanel>
-                                            <TextBlock Text="Dimensiona o sistema completo de tratamento e disposição final de efluentes domésticos conforme o número de ocupantes, temperatura local e permeabilidade do solo." FontSize="12" Foreground="#475569" TextWrapping="Wrap" Margin="0,0,0,12" />
-
-                                            <Grid Margin="0,0,0,12">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="12" />
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="12" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <Grid.RowDefinitions>
-                                                    <RowDefinition Height="Auto" />
-                                                    <RowDefinition Height="10" />
-                                                    <RowDefinition Height="Auto" />
-                                                </Grid.RowDefinitions>
-
-                                                <StackPanel Grid.Row="0" Grid.Column="0">
-                                                    <TextBlock Text="Nº de Contribuintes (Pessoas)" FontSize="11.5" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4" />
-                                                    <TextBox x:Name="TxtEsgotoContribuintes" Text="5" Height="32" Padding="8,5" />
-                                                </StackPanel>
-
-                                                <StackPanel Grid.Row="0" Grid.Column="2">
-                                                    <TextBlock Text="Padrão de Ocupação (Tabela 1)" FontSize="11.5" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4" />
-                                                    <ComboBox x:Name="CmbEsgotoPadrao" Height="32" SelectedIndex="1">
-                                                        <ComboBoxItem Content="Residência — Padrão Alto (160 L/pessoa.dia)" />
-                                                        <ComboBoxItem Content="Residência — Padrão Médio (130 L/pessoa.dia)" />
-                                                        <ComboBoxItem Content="Residência — Padrão Baixo (100 L/pessoa.dia)" />
-                                                        <ComboBoxItem Content="Alojamento Provisório (80 L/pessoa.dia)" />
-                                                        <ComboBoxItem Content="Escritório / Comércio (50 L/pessoa.dia)" />
-                                                        <ComboBoxItem Content="Escola / Longa Permanência (50 L/pessoa.dia)" />
-                                                    </ComboBox>
-                                                </StackPanel>
-
-                                                <StackPanel Grid.Row="0" Grid.Column="4">
-                                                    <TextBlock Text="Intervalo de Limpeza (Anos)" FontSize="11.5" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4" />
-                                                    <ComboBox x:Name="CmbEsgotoIntervaloLimpeza" Height="32" SelectedIndex="0">
-                                                        <ComboBoxItem Content="1 ano" />
-                                                        <ComboBoxItem Content="2 anos" />
-                                                        <ComboBoxItem Content="3 anos" />
-                                                        <ComboBoxItem Content="4 anos" />
-                                                        <ComboBoxItem Content="5 anos" />
-                                                    </ComboBox>
-                                                </StackPanel>
-
-                                                <StackPanel Grid.Row="2" Grid.Column="0">
-                                                    <TextBlock Text="Temp. Mês Mais Frio (°C)" FontSize="11.5" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4" />
-                                                    <TextBox x:Name="TxtEsgotoTemperatura" Text="18" Height="32" Padding="8,5" />
-                                                </StackPanel>
-
-                                                <StackPanel Grid.Row="2" Grid.Column="2">
-                                                    <TextBlock Text="Coef. Infiltração Solo (L/m².dia)" FontSize="11.5" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4" />
-                                                    <ComboBox x:Name="CmbEsgotoSoloCi" Height="32" SelectedIndex="1">
-                                                        <ComboBoxItem Content="90 — Areia grossa / Pedregulho" />
-                                                        <ComboBoxItem Content="60 — Areia fina / Solo arenoso" />
-                                                        <ComboBoxItem Content="40 — Silte arenoso / Solo misto" />
-                                                        <ComboBoxItem Content="25 — Argila arenosa (baixa infiltração)" />
-                                                    </ComboBox>
-                                                </StackPanel>
-
-                                                <StackPanel Grid.Row="2" Grid.Column="4">
-                                                    <TextBlock Text="Diâmetro do Sumidouro (m)" FontSize="11.5" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4" />
-                                                    <TextBox x:Name="TxtEsgotoDiametroSumidouro" Text="1.50" Height="32" Padding="8,5" />
-                                                </StackPanel>
-                                            </Grid>
-
-                                            <WrapPanel Margin="0,0,0,10">
-                                                <Button x:Name="BtnCalcularTratamentoEsgoto" Content="Dimensionar Fossa, Filtro e Sumidouro" Style="{StaticResource PrimaryButton}" />
-                                            </WrapPanel>
-
-                                            <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="14">
-                                                <TextBlock x:Name="TratamentoEsgotoResultadoText" Text="Preencha os parâmetros acima e clique em 'Dimensionar Fossa, Filtro e Sumidouro' para obter os volumes e dimensões executivas." FontSize="12" Foreground="#1E293B" TextWrapping="Wrap" LineHeight="19" />
-                                            </Border>
-                                        </StackPanel>
-                                    </Border>
-</StackPanel>
+                            <StackPanel x:Name="HeaderActionsEsgoto" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Visibility="Collapsed">
+                                <Button Content="Dimensionar &amp; Aplicar 3D (NBR 8160)" Height="34" VerticalAlignment="Top" Style="{StaticResource RevitApplyButton}" Margin="0,0,6,0" Click="DimensionarEsgoto3DRevit_Click" />
+                                <Button Content="Esquema Vertical" Height="34" VerticalAlignment="Top" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0" Click="GerarEsquemaVertical_Click" />
+                                <Button Content="Ler Aparelhos" Height="34" VerticalAlignment="Top" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0" Click="ImportarEsgotoAutoRevit_Click" />
+                                <Button Content="Selecionar no 3D" Height="34" VerticalAlignment="Top" Style="{StaticResource SecondaryButton}" Click="ImportarEsgotoRevit_Click" />
+                            </StackPanel>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="4. Esgoto Sanitário (ABNT NBR 8160)" FontSize="17" FontWeight="Bold" Foreground="#0F172A" />
                                 <TextBlock Text="Contagem de aparelhos sanitários, somatório de UHC, diâmetro mínimo do coletor e declividade normativa." FontSize="12" Foreground="#64748B" />
@@ -1661,7 +1688,7 @@
                         </DockPanel>
                     </Border>
 
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,18" HorizontalScrollBarVisibility="Disabled" VerticalAlignment="Stretch">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,18" HorizontalScrollBarVisibility="Auto" VerticalAlignment="Stretch">
                         <StackPanel MaxWidth="1080" HorizontalAlignment="Left" VerticalAlignment="Stretch">
                             <Grid Margin="0,0,0,16" VerticalAlignment="Stretch">
                                 <Grid.ColumnDefinitions>
@@ -1675,7 +1702,7 @@
                                     <DockPanel VerticalAlignment="Stretch">
                                         <TextBlock DockPanel.Dock="Top" Text="Aparelhos Sanitários Conectados (UHC)" FontSize="14" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,10" />
                                         <Button DockPanel.Dock="Bottom" Content="Calcular Esgoto Sanitário" Style="{StaticResource PrimaryButton}" Margin="0,12,0,0" Click="CalcularEsgoto_Click" />
-                                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" VerticalAlignment="Stretch">
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" VerticalAlignment="Stretch">
                                             <ItemsControl x:Name="SewerItemsControl">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
@@ -1743,6 +1770,61 @@
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>
+                            </Grid>
+
+                            <!-- FAMÍLIAS DE ESGOTO (.rfa) E SELEÇÃO MANUAL NA PLANTA/3D -->
+                            <Grid Margin="0,0,0,16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1*" />
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="1.25*" />
+                                </Grid.ColumnDefinitions>
+
+                                <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#F28C38" BorderThickness="1.5" CornerRadius="8" Padding="16">
+                                    <StackPanel>
+                                        <TextBlock Text="FAMÍLIAS DE ESGOTO (.rfa) &amp; INSERÇÃO 3D" FontSize="12" FontWeight="Bold" Foreground="#C26619" Margin="0,0,0,6" />
+                                        <TextBlock Text="Carregue caixas sifonadas, caixas de gordura, inspeção, fossa/filtro/sumidouro e conexões no projeto ativo." FontSize="11.5" Foreground="#475569" TextWrapping="Wrap" Margin="0,0,0,10" />
+                                        <Button Content="Carregar Família de Esgoto (.rfa)" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Stretch" Margin="0,0,0,8" Click="CarregarFamiliaEsgoto_Click" />
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="8" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox x:Name="EsgotoFamiliaComboBox" Grid.Column="0" DisplayMemberPath="DisplayName" SelectedValuePath="SymbolId" Padding="6,5" />
+                                            <Button Grid.Column="2" Content="↻" ToolTip="Atualizar famílias de esgoto carregadas" Style="{StaticResource SecondaryButton}" Width="34" Padding="0" Click="AtualizarFamiliasEsgoto_Click" />
+                                        </Grid>
+                                        <Button Content="Inserir Família de Esgoto no 3D" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Stretch" Click="InserirFamiliaEsgoto3D_Click" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Grid.Column="2" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="16">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,6">
+                                            <Button DockPanel.Dock="Right" Content="Limpar Pontos" Style="{StaticResource SecondaryButton}" Height="26" Padding="8,0" FontSize="11" Click="LimparPontosManuaisEsgoto_Click" />
+                                            <TextBlock Text="SELEÇÃO MANUAL NA PLANTA / 3D (FALLBACK NBR 8160)" FontSize="12" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <TextBlock Text="Quando a detecção automática não identificar um ramal, escolha a finalidade e aponte o tubo ou ponto inicial na planta/3D." FontSize="11.5" Foreground="#475569" TextWrapping="Wrap" Margin="0,0,0,8" />
+
+                                        <TextBlock Text="Finalidade / Função do Tubo (Obrigatório)" FontSize="11" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,3" />
+                                        <ComboBox x:Name="EsgotoFinalidadeManualComboBox" DisplayMemberPath="TituloExibicao" SelectedValuePath="Finalidade" Padding="6,5" Margin="0,0,0,8" />
+
+                                        <Button Content="Apontar Início do Tubo e Função na Planta/3D" Style="{StaticResource RevitActionButton}" HorizontalAlignment="Stretch" Margin="0,0,0,8" Click="ApontarTuboEsgotoManual_Click" />
+
+                                        <ItemsControl x:Name="EsgotoPontosManuaisList">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="4" Padding="8,5" Margin="0,0,0,4">
+                                                        <DockPanel>
+                                                            <Button DockPanel.Dock="Right" Content="✕" Tag="{Binding Id}" Width="22" Height="22" Padding="0" Background="Transparent" BorderThickness="0" Foreground="#DC2626" FontWeight="Bold" Cursor="Hand" ToolTip="Remover este ponto manual" Click="RemoverPontoManualEsgoto_Click" />
+                                                            <TextBlock Text="{Binding ResumoExibicao}" FontSize="11" Foreground="#1E293B" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                        </DockPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
                             </Grid>
 
 <Border Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,16,0,0">
@@ -1870,6 +1952,90 @@
                                     </Border>
                                 </StackPanel>
                             </Border>
+
+                            <!-- DIMENSIONAMENTO DE FOSSA SÉPTICA, FILTRO ANAERÓBIO E SUMIDOURO (NBR 7229 / NBR 13969) -->
+                            <Border x:Name="CardTratamentoEsgotoNBR" Background="#FFFFFF" BorderBrush="#F28C38" BorderThickness="1.5" CornerRadius="10" Padding="18" Margin="0,14,0,16">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,6">
+                                        <Border DockPanel.Dock="Right" Background="#FFF3E8" BorderBrush="#FDBA74" BorderThickness="1" CornerRadius="4" Padding="8,2">
+                                            <TextBlock Text="ABNT NBR 7229 &amp; NBR 13969" FontSize="10.5" FontWeight="Bold" Foreground="#C26619" />
+                                        </Border>
+                                        <TextBlock Text="TRATAMENTO INDIVIDUAL: FOSSA SÉPTICA, FILTRO ANAERÓBIO &amp; SUMIDOURO" FontSize="13.5" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                    <TextBlock Text="Dimensiona o sistema completo de tratamento e disposição final de efluentes domésticos conforme o número de ocupantes, temperatura local e permeabilidade do solo." FontSize="12" Foreground="#475569" TextWrapping="Wrap" Margin="0,0,0,12" />
+
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="12" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="12" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="10" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+
+                                        <StackPanel Grid.Row="0" Grid.Column="0">
+                                            <TextBlock Text="Nº de Contribuintes (Pessoas)" FontSize="11.5" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4" />
+                                            <TextBox x:Name="TxtEsgotoContribuintes" Text="5" Height="32" Padding="8,5" />
+                                        </StackPanel>
+
+                                        <StackPanel Grid.Row="0" Grid.Column="2">
+                                            <TextBlock Text="Padrão de Ocupação (Tabela 1)" FontSize="11.5" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4" />
+                                            <ComboBox x:Name="CmbEsgotoPadrao" Height="32" SelectedIndex="1">
+                                                <ComboBoxItem Content="Residência — Padrão Alto (160 L/pessoa.dia)" />
+                                                <ComboBoxItem Content="Residência — Padrão Médio (130 L/pessoa.dia)" />
+                                                <ComboBoxItem Content="Residência — Padrão Baixo (100 L/pessoa.dia)" />
+                                                <ComboBoxItem Content="Alojamento Provisório (80 L/pessoa.dia)" />
+                                                <ComboBoxItem Content="Escritório / Comércio (50 L/pessoa.dia)" />
+                                                <ComboBoxItem Content="Escola / Longa Permanência (50 L/pessoa.dia)" />
+                                            </ComboBox>
+                                        </StackPanel>
+
+                                        <StackPanel Grid.Row="0" Grid.Column="4">
+                                            <TextBlock Text="Intervalo de Limpeza (Anos)" FontSize="11.5" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4" />
+                                            <ComboBox x:Name="CmbEsgotoIntervaloLimpeza" Height="32" SelectedIndex="0">
+                                                <ComboBoxItem Content="1 ano" />
+                                                <ComboBoxItem Content="2 anos" />
+                                                <ComboBoxItem Content="3 anos" />
+                                                <ComboBoxItem Content="4 anos" />
+                                                <ComboBoxItem Content="5 anos" />
+                                            </ComboBox>
+                                        </StackPanel>
+
+                                        <StackPanel Grid.Row="2" Grid.Column="0">
+                                            <TextBlock Text="Temp. Mês Mais Frio (°C)" FontSize="11.5" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4" />
+                                            <TextBox x:Name="TxtEsgotoTemperatura" Text="18" Height="32" Padding="8,5" />
+                                        </StackPanel>
+
+                                        <StackPanel Grid.Row="2" Grid.Column="2">
+                                            <TextBlock Text="Coef. Infiltração Solo (L/m².dia)" FontSize="11.5" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4" />
+                                            <ComboBox x:Name="CmbEsgotoSoloCi" Height="32" SelectedIndex="1">
+                                                <ComboBoxItem Content="90 — Areia grossa / Pedregulho" />
+                                                <ComboBoxItem Content="60 — Areia fina / Solo arenoso" />
+                                                <ComboBoxItem Content="40 — Silte arenoso / Solo misto" />
+                                                <ComboBoxItem Content="25 — Argila arenosa (baixa infiltração)" />
+                                            </ComboBox>
+                                        </StackPanel>
+
+                                        <StackPanel Grid.Row="2" Grid.Column="4">
+                                            <TextBlock Text="Diâmetro do Sumidouro (m)" FontSize="11.5" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4" />
+                                            <TextBox x:Name="TxtEsgotoDiametroSumidouro" Text="1.50" Height="32" Padding="8,5" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <WrapPanel Margin="0,0,0,10">
+                                        <Button x:Name="BtnCalcularTratamentoEsgoto" Content="Dimensionar Fossa, Filtro e Sumidouro" Style="{StaticResource PrimaryButton}" />
+                                    </WrapPanel>
+
+                                    <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="14">
+                                        <TextBlock x:Name="TratamentoEsgotoResultadoText" Text="Preencha os parâmetros acima e clique em 'Dimensionar Fossa, Filtro e Sumidouro' para obter os volumes e dimensões executivas." FontSize="12" Foreground="#1E293B" TextWrapping="Wrap" LineHeight="19" />
+                                    </Border>
+                                </StackPanel>
+                            </Border>
 </StackPanel>
                     </ScrollViewer>
                 </DockPanel>
@@ -1877,7 +2043,7 @@
 
 
                 
-                </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,12,24" Visibility="{Binding Visibility, ElementName=PanelPluvial}" VerticalAlignment="Top" Margin="0,0,0,28"><DockPanel x:Name="PanelPluvial" Visibility="Collapsed" Margin="0,0,0,24">
+                </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Padding="0,0,12,24" Visibility="{Binding Visibility, ElementName=PanelPluvial}" VerticalAlignment="Top" Margin="0,0,0,28"><DockPanel x:Name="PanelPluvial" Visibility="Collapsed" Margin="0,0,0,24">
                     <Border DockPanel.Dock="Top" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,14">
                         <DockPanel>
                             <StackPanel x:Name="HeaderActionsPluvial" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
@@ -1902,7 +2068,7 @@
                 </DockPanel>
 
                 
-                </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled" Padding="0" Visibility="{Binding Visibility, ElementName=PanelMemorial}" VerticalAlignment="Stretch"><DockPanel x:Name="PanelMemorial" Visibility="Collapsed" Margin="0,0,0,24" VerticalAlignment="Stretch">
+                </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto" Padding="0" Visibility="{Binding Visibility, ElementName=PanelMemorial}" VerticalAlignment="Stretch"><DockPanel x:Name="PanelMemorial" Visibility="Collapsed" Margin="0,0,0,24" VerticalAlignment="Stretch">
                     <Border DockPanel.Dock="Top" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,14">
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="Memorial de Cálculo &amp; Dados do Projeto BIM" FontSize="18" FontWeight="Bold" Foreground="#0F172A" />
@@ -1917,7 +2083,7 @@
                         </DockPanel>
                     </Border>
 
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,18" HorizontalScrollBarVisibility="Disabled" VerticalAlignment="Stretch">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,18" HorizontalScrollBarVisibility="Auto" VerticalAlignment="Stretch">
                         <Grid MaxWidth="1120" HorizontalAlignment="Left">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="1.1*" />
@@ -2158,7 +2324,7 @@
                 </DockPanel>
 
             
-            </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled" Padding="0" Visibility="{Binding Visibility, ElementName=ConfiguracoesPanel}" VerticalAlignment="Stretch"><ScrollViewer x:Name="ConfiguracoesPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="14" Margin="0,0,0,24" HorizontalScrollBarVisibility="Disabled" VerticalAlignment="Stretch">
+            </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto" Padding="0" Visibility="{Binding Visibility, ElementName=ConfiguracoesPanel}" VerticalAlignment="Stretch"><ScrollViewer x:Name="ConfiguracoesPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="14" Margin="0,0,0,24" HorizontalScrollBarVisibility="Auto" VerticalAlignment="Stretch">
                 <StackPanel>
                     <TextBlock Text="Padrões Técnicos do Escritório (LSF &amp; ABNT NBR 5626 / 8160)" FontSize="15" FontWeight="Bold" Margin="0,0,0,4" />
                     <TextBlock Text="Configure as cotas padrão de pontos, critérios de furação em montantes Steel Frame e limites hidráulicos. Salve ou exporte em .json para padronizar toda a equipe." TextWrapping="Wrap" Opacity="0.8" Margin="0,0,0,12" />
@@ -2297,7 +2463,7 @@
                     <TextBlock x:Name="CfgStatusText" FontSize="12" Opacity="0.85" TextWrapping="Wrap" />
                 </StackPanel>
             </ScrollViewer>
-            </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled" Padding="0" Visibility="{Binding Visibility, ElementName=PageClash3D}" VerticalAlignment="Stretch"><DockPanel x:Name="PageClash3D" Visibility="Collapsed" Margin="0,0,0,24" VerticalAlignment="Stretch">
+            </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto" Padding="0" Visibility="{Binding Visibility, ElementName=PageClash3D}" VerticalAlignment="Stretch"><DockPanel x:Name="PageClash3D" Visibility="Collapsed" Margin="0,0,0,24" VerticalAlignment="Stretch">
                                 <Border DockPanel.Dock="Top" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,14">
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock Text="Compatibilização 3D (Clash LSF / Estrutura) &amp; Mapa Visual" FontSize="18" FontWeight="Bold" Foreground="#0F172A" />
@@ -2313,7 +2479,7 @@
                                     </DockPanel>
                                 </Border>
 
-                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="24,18" VerticalAlignment="Stretch">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Padding="24,18" VerticalAlignment="Stretch">
                                     <Border MaxWidth="1080" HorizontalAlignment="Left" Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16" VerticalAlignment="Top">
                                         <StackPanel>
                                             <TextBlock Text="COMPATIBILIZAÇÃO 3D (CLASH LSF / ESTRUTURA) &amp; MAPA VISUAL HIDRÁULICO 3D" FontSize="12" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,6" />
