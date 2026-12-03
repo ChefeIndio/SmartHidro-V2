@@ -25,6 +25,12 @@ namespace BahrHidro.Core.Hydraulic.Network
 
         public double ExternalSupplyLitersPerSecond { get; init; }
 
+        /// <summary>
+        /// Só para reservatório: cota (m) do nível MÁXIMO da água, usada na pressão estática (NBR 5626: 400 kPa).
+        /// <see cref="ElevationMeters"/> é o nível mínimo (pressão dinâmica). Nulo = usa ElevationMeters.
+        /// </summary>
+        public double? NivelMaximoAguaElevationMeters { get; init; }
+
         public void Validate()
         {
             if (string.IsNullOrWhiteSpace(Name))

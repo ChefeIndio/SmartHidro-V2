@@ -135,7 +135,7 @@ namespace BahrHidro.Core.Hydraulic.Network
 
             // 3) Verificações finais
             var reservatorios = trabalho.Nodes.Where(n => n.Type == HydraulicNodeType.Reservoir).ToList();
-            double cargaEstatica = reservatorios.Count > 0 ? reservatorios.Max(r => r.ElevationMeters) : 0.0;
+            double cargaEstatica = reservatorios.Count > 0 ? reservatorios.Max(r => r.NivelMaximoAguaElevationMeters ?? r.ElevationMeters) : 0.0;
 
             var verificacoes = new List<VerificacaoPressaoNo>();
             foreach (var n in resultado.Nodes.Where(n => n.NodeType == HydraulicNodeType.ConsumptionPoint))

@@ -462,9 +462,27 @@ namespace BahrHidro.Revit
             var visitedElementIds = new HashSet<long> { startElement.Id.Value };
             double reservoirElevationM = GetElevationMeters(startElement, startConnectors);
 
-            // Se o elemento inicial for um tubo (ex: saída do reservatório), eleva 0,50m de lâmina d'água mínima
-            if (startElement is Pipe)
-                reservoirElevationM += 0.50;
+            // C2: níveis da água lidos de parâmetros do elemento inicial (metros acima do conector de saída).
+            // Dinâmica: nível MÍNIMO (pior caso); sem parâmetro, lâmina 0 (antes: +0,50 m só se o início era um tubo).
+            // Estática: nível MÁXIMO; sem parâmetro, a verificação de 40 mca usa o nível mínimo e subestima a pressão.
+            double cotaConectorM = reservoirElevationM;
+            double? nivelMinimoM = isStreetFeed ? null : LerNivelAguaM(startElement, "BahrHidro_NivelMinimoM");
+            double? nivelMaximoM = isStreetFeed ? null : LerNivelAguaM(startElement, "BahrHidro_NivelMaximoM");
+            reservoirElevationM += nivelMinimoM ?? 0.0;
+
+            if (nivelMaximoM.HasValue && nivelMaximoM.Value < (nivelMinimoM ?? 0.0))
+            {
+                RelatorioOperacao.RegistrarAviso("BahrHidro_NivelMaximoM menor que BahrHidro_NivelMinimoM: nível máximo ignorado.", startElement.Id);
+                nivelMaximoM = null;
+            }
+
+            if (!isStreetFeed)
+            {
+                if (nivelMinimoM == null)
+                    RelatorioOperacao.RegistrarAviso("Nível mínimo da água do reservatório não informado (parâmetro BahrHidro_NivelMinimoM, em metros acima do conector de saída): adotada lâmina 0 m, a favor da segurança para a pressão dinâmica.", startElement.Id);
+                if (nivelMaximoM == null)
+                    RelatorioOperacao.RegistrarAviso("Nível máximo da água do reservatório não informado (parâmetro BahrHidro_NivelMaximoM): a pressão estática (limite de 40 mca) foi verificada no nível mínimo e pode estar subestimada.", startElement.Id);
+            }
 
             double effectiveHeadElevation = isStreetFeed
                 ? reservoirElevationM + Math.Max(0, streetPressureMca)
@@ -476,6 +494,7 @@ namespace BahrHidro.Revit
                 Name = isStreetFeed ? $"RUA-{startElement.Id.Value} (+{streetPressureMca:F1}mca)" : (startElement is Pipe ? $"ALIM-{startElement.Id.Value}" : $"RES-{startElement.Id.Value}"),
                 Type = HydraulicNodeType.Reservoir,
                 ElevationMeters = Math.Round(effectiveHeadElevation, 3),
+                NivelMaximoAguaElevationMeters = nivelMaximoM.HasValue ? Math.Round(cotaConectorM + nivelMaximoM.Value, 3) : null,
                 DemandLitersPerSecond = 0,
                 RelativeWeight = 0
             };
@@ -614,9 +633,11 @@ namespace BahrHidro.Revit
                         var consumptionNode = new HydraulicNode
                         {
                             Id = Guid.NewGuid(),
-                            Name = $"PC-{fi.Id.Value}",
+                            // C1: o nome leva a família do aparelho; PressaoMinimaAparelho.Mca classifica o ponto por ele.
+                            Name = $"{fi.Symbol?.FamilyName} {fi.Name} PC-{fi.Id.Value}".Trim(),
                             Type = HydraulicNodeType.ConsumptionPoint,
-                            ElevationMeters = Math.Round(GetElevationMeters(fi, connectors), 3),
+                            // C3: cota do conector de água por onde o tubo chegou (não o primeiro conector qualquer).
+                            ElevationMeters = Math.Round(ElevacaoDoPontoMetros(fi, connectors, entry), 3),
                             DemandLitersPerSecond = 0,
                             RelativeWeight = peso
                         };
@@ -679,7 +700,7 @@ namespace BahrHidro.Revit
                         Id = Guid.NewGuid(),
                         Name = pointInfo.Label ?? $"PC-{element.Id.Value}",
                         Type = HydraulicNodeType.ConsumptionPoint,
-                        ElevationMeters = Math.Round(GetElevationMeters(element, connectors), 3),
+                        ElevationMeters = Math.Round(ElevacaoDoPontoMetros(element, connectors, entry), 3),
                         DemandLitersPerSecond = 0,
                         RelativeWeight = pointInfo.Weight
                     };
@@ -809,6 +830,43 @@ namespace BahrHidro.Revit
             }
             catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
             return null;
+        }
+
+        /// <summary>
+        /// Cota (m) do ponto de uso. Aparelho: conector por onde o tubo chegou (o de água). Ponta livre de tubo: o conector
+        /// oposto ao de entrada. Sem conector de entrada, cai no primeiro conector (comportamento anterior).
+        /// </summary>
+        /// <summary>Lê um nível de água (m acima do conector) de parâmetro do elemento ou do tipo; nulo se ausente/inválido.</summary>
+        private static double? LerNivelAguaM(Element elemento, string nomeParametro)
+        {
+            try
+            {
+                Parameter? p = elemento.LookupParameter(nomeParametro) ?? (elemento as FamilyInstance)?.Symbol?.LookupParameter(nomeParametro);
+                if (p == null || !p.HasValue || p.StorageType != StorageType.Double) return null;
+                double v = p.AsDouble();
+                if (p.Definition.GetDataType() == SpecTypeId.Length)
+                    v = UnitUtils.ConvertFromInternalUnits(v, UnitTypeId.Meters);
+                return double.IsFinite(v) && v >= 0 ? v : null;
+            }
+            catch (System.Exception ex) { RelatorioOperacao.Registrar(ex, $"Parâmetro {nomeParametro} não lido"); return null; }
+        }
+
+        private static double ElevacaoDoPontoMetros(Element element, ConnectorSet connectors, Connector? entrada)
+        {
+            if (entrada == null) return GetElevationMeters(element, connectors);
+            if (element is FamilyInstance)
+                return UnitUtils.ConvertFromInternalUnits(entrada.Origin.Z, UnitTypeId.Meters);
+
+            foreach (Connector c in connectors)
+            {
+                if (c.Id == entrada.Id) continue;
+                if ((c.ConnectorType == ConnectorType.End ||
+                     c.ConnectorType == ConnectorType.Curve ||
+                     c.ConnectorType == ConnectorType.Physical) &&
+                    c.Domain == Domain.DomainPiping)
+                    return UnitUtils.ConvertFromInternalUnits(c.Origin.Z, UnitTypeId.Meters);
+            }
+            return UnitUtils.ConvertFromInternalUnits(entrada.Origin.Z, UnitTypeId.Meters);
         }
 
         private static double GetElevationMeters(Element element, ConnectorSet connectors)

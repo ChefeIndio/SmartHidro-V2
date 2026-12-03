@@ -97,7 +97,11 @@ namespace BahrHidro.Core.Hydraulic.Pumping
 
         public static ReservoirPumpingResult Calculate(ReservoirPumpingInput input)
         {
-            int occupants = Math.Max(1, input.OccupantsCount);
+            // M3: entradas inválidas são recusadas com mensagem, em vez de trocadas em silêncio por outro valor.
+            if (input.OccupantsCount < 1) throw new ArgumentOutOfRangeException(nameof(input), "Número de ocupantes deve ser ao menos 1.");
+            if (!(input.DischargePipeLengthMeters > 0)) throw new ArgumentOutOfRangeException(nameof(input), "Comprimento da tubulação de recalque deve ser maior que zero.");
+            if (!(input.SuctionPipeLengthMeters > 0)) throw new ArgumentOutOfRangeException(nameof(input), "Comprimento da tubulação de sucção deve ser maior que zero.");
+            int occupants = input.OccupantsCount;
             double days = Math.Clamp(input.AutonomyDays, 1.0, 5.0);
             double rtiLiters = Math.Max(0.0, input.FireReserveLiters);
             double upperPct = Math.Clamp(input.UpperReservoirSharePercent, 0.0, 100.0) / 100.0;
@@ -171,8 +175,8 @@ namespace BahrHidro.Core.Hydraulic.Pumping
                 _ => 140.0
             };
 
-            double lenDis = Math.Max(1.0, input.DischargePipeLengthMeters);
-            double lenSuc = Math.Max(0.5, input.SuctionPipeLengthMeters);
+            double lenDis = input.DischargePipeLengthMeters;
+            double lenSuc = input.SuctionPipeLengthMeters;
 
             // Comprimento equivalente das peças. Auditoria E2: o percentual fixo (+45% / +25%) subestima muito
             // sucções curtas — só a válvula de pé com crivo costuma equivaler a vários metros de tubo.
