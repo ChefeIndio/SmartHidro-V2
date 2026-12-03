@@ -105,8 +105,7 @@ namespace BahrHidro.Revit
                             View3D iso = View3D.CreateIsometric(doc, vft3d.Id);
                             iso.Name = viewName;
                             iso.Scale = 25;
-                            iso.DetailLevel = ViewDetailLevel.Fine;
-                            iso.DisplayStyle = DisplayStyle.HLR;
+                            IsometricoExecutivoVisual.AplicarPerfil(iso);
                             // Fluxo unificado (IsometricoExecutivoService): SectionBox 0,40 m, câmera anti-obstrução,
                             // hierarquia gráfica, tags com linha de chamada/anti-colisão e cotas de elevação.
                             // Com prancha em lote, só as tags/cotas são adiadas para evitar recálculo gráfico.

@@ -31,6 +31,62 @@ namespace BahrHidro.Revit
             BuiltInCategory.OST_PipeAccessory, BuiltInCategory.OST_FlexPipeCurves
         };
 
+        // ---------------------------------------------------------------- estilo da vista e cor da rede
+
+        /// <summary>Estilo visual e nível de detalhe da vista conforme o perfil (padrão: sombreado com arestas, nível fino).</summary>
+        public static void AplicarPerfil(View3D vista, PerfilVistaIsometrica? perfil = null)
+        {
+            perfil ??= PerfilVistaIsometrica.Padrao;
+            try
+            {
+                vista.DetailLevel = perfil.Detalhe switch
+                {
+                    NivelDetalheVista.Grosso => ViewDetailLevel.Coarse,
+                    NivelDetalheVista.Medio => ViewDetailLevel.Medium,
+                    _ => ViewDetailLevel.Fine
+                };
+            }
+            catch (Exception ex) { RelatorioOperacao.Registrar(ex); }
+            try
+            {
+                vista.DisplayStyle = perfil.Estilo switch
+                {
+                    EstiloVisualVista.Aramado => DisplayStyle.Wireframe,
+                    EstiloVisualVista.LinhasOcultas => DisplayStyle.HLR,
+                    EstiloVisualVista.Sombreado => DisplayStyle.Shading,
+                    _ => DisplayStyle.ShadingWithEdges
+                };
+            }
+            catch (Exception ex) { RelatorioOperacao.Registrar(ex); }
+        }
+
+        /// <summary>
+        /// Sobreposição da rede na cor do sistema: linha na cor, espessura e superfície PREENCHIDA (padrão sólido, mesma cor), opaca,
+        /// sem meio-tom. Só cor de linha deixava o tubo sem volume.
+        /// </summary>
+        public static OverrideGraphicSettings CriarOverrideRede(Document doc, SistemaCorABNT cor, PerfilVistaIsometrica? perfil = null)
+        {
+            perfil ??= PerfilVistaIsometrica.Padrao;
+            var c = new Color(cor.R, cor.G, cor.B);
+            var ogs = new OverrideGraphicSettings();
+            ogs.SetProjectionLineColor(c);
+            ogs.SetCutLineColor(c);
+            ogs.SetProjectionLineWeight(cor.LineWeight);
+            ogs.SetHalftone(false);
+            ogs.SetSurfaceTransparency(0);
+            if (perfil.PreencherRedeComCorSolida)
+            {
+                var solido = new FilteredElementCollector(doc).OfClass(typeof(FillPatternElement)).Cast<FillPatternElement>()
+                    .FirstOrDefault(fp => fp.GetFillPattern().IsSolidFill && fp.GetFillPattern().Target == FillPatternTarget.Drafting);
+                if (solido != null)
+                {
+                    ogs.SetSurfaceForegroundPatternId(solido.Id);
+                    ogs.SetSurfaceForegroundPatternColor(c);
+                }
+            }
+            return ogs;
+        }
+
         // ---------------------------------------------------------------- hierarquia gráfica
 
         /// <summary>Arquitetura e louças em meio-tom + 65% de transparência; tubos, conexões e registros opacos.</summary>
@@ -46,7 +102,7 @@ namespace BahrHidro.Revit
                     vista.SetCategoryHidden(cat.Id, false);
                     var ogs = new OverrideGraphicSettings();
                     ogs.SetHalftone(true);
-                    ogs.SetSurfaceTransparency(65);
+                    ogs.SetSurfaceTransparency(PerfilVistaIsometrica.Padrao.TransparenciaContextoPercent);
                     vista.SetCategoryOverrides(cat.Id, ogs);
                     aplicadas++;
                 }
@@ -74,17 +130,12 @@ namespace BahrHidro.Revit
         public static int AplicarCorDescargaExclusiva(View3D vista, IEnumerable<Element> elementos)
         {
             var cor = DetalhamentoFinoPlanner.CorDescargaExclusiva;
-            var c = new Color(cor.R, cor.G, cor.B);
             int n = 0;
             foreach (var el in elementos)
             {
                 if (el.Category == null || !CategoriasRede.Any(b => el.Category.Id.Value == (long)b)) continue;
                 if (!EhDescargaExclusiva(el)) continue;
-                var ogs = new OverrideGraphicSettings();
-                ogs.SetProjectionLineColor(c);
-                ogs.SetCutLineColor(c);
-                ogs.SetProjectionLineWeight(cor.LineWeight);
-                ogs.SetHalftone(false);
+                var ogs = CriarOverrideRede(vista.Document, cor);
                 try { vista.SetElementOverrides(el.Id, ogs); n++; } catch (Exception ex) { RelatorioOperacao.Registrar(ex); }
             }
             return n;

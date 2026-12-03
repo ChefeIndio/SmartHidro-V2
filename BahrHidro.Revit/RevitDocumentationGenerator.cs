@@ -182,7 +182,7 @@ namespace BahrHidro.Revit
                     {
                         isoView.Name = finalName;
                         isoView.Scale = 25;
-                        isoView.DetailLevel = ViewDetailLevel.Fine;
+                        IsometricoExecutivoVisual.AplicarPerfil(isoView);
                     }
                     catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
 

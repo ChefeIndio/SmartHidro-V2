@@ -101,7 +101,7 @@ namespace BahrHidro.Core.Detailing
         /// </summary>
         public static SistemaCorABNT ObterCorSistemaABNT(DisciplinaHidraulica disciplina) => disciplina switch
         {
-            DisciplinaHidraulica.AguaQuente => new SistemaCorABNT("AQ", 217, 56, 30, 5),
+            DisciplinaHidraulica.AguaQuente => new SistemaCorABNT("AQ", 220, 20, 20, 5),   // vermelho (antes 217/56/30, laranja-avermelhado)
             DisciplinaHidraulica.Ventilacao => new SistemaCorABNT("VE", 0, 153, 102, 4),
             DisciplinaHidraulica.Esgoto => new SistemaCorABNT("ES", 139, 90, 43, 6),
             DisciplinaHidraulica.Pluvial => new SistemaCorABNT("AP", 0, 153, 204, 5),

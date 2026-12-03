@@ -130,7 +130,7 @@ namespace BahrHidro.Revit
                         nomesEmUso.Add(nomeFinal);
                     }
 
-                    v3d.DetailLevel = ViewDetailLevel.Fine;
+                    IsometricoExecutivoVisual.AplicarPerfil(v3d);
                     v3d.SetSectionBox(box);
                     v3d.IsSectionBoxActive = true;
 

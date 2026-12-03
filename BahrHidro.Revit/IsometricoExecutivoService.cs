@@ -564,8 +564,8 @@ namespace BahrHidro.Revit
             BoundingBoxXYZ? sectorBox = CalcularCaixaSetor(alvos, margemPes: IsometricoExecutivoVisual.FolgaPes);
 
             try { view3d.Discipline = ViewDiscipline.Plumbing; } catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
-            try { view3d.DetailLevel = ViewDetailLevel.Fine; } catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
-            try { view3d.DisplayStyle = DisplayStyle.HLR; } catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
+            // Sombreado com arestas + nível fino (antes HLR: tubo só em traço fino, sem volume).
+            IsometricoExecutivoVisual.AplicarPerfil(view3d);
             try { view3d.Scale = 25; } catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
 
             if (sectorBox != null)
@@ -613,11 +613,7 @@ namespace BahrHidro.Revit
             {
                 // Auditoria C8: cor pela classificação MEP (antes "Domestic Cold Water" saía marrom, como esgoto).
                 var cor = DetalhamentoFinoPlanner.ObterCorSistemaABNT(RevitSystemResolver.Resolver(el));
-                var ogs = new OverrideGraphicSettings();
-                var c = new Color(cor.R, cor.G, cor.B);
-                ogs.SetProjectionLineColor(c);
-                ogs.SetCutLineColor(c);
-                ogs.SetProjectionLineWeight(cor.LineWeight);
+                var ogs = IsometricoExecutivoVisual.CriarOverrideRede(doc, cor);
                 try { view3d.SetElementOverrides(el.Id, ogs); } catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
             }
 
@@ -751,11 +747,7 @@ namespace BahrHidro.Revit
                     if (disciplina == BahrHidro.Core.Classification.DisciplinaHidraulica.Indefinida)
                         disciplina = BahrHidro.Core.Classification.SistemaHidraulicoClassifier.ClassificarPorNome(tipoSistema.Name);
                     var cor = DetalhamentoFinoPlanner.ObterCorSistemaABNT(disciplina);
-                    var ogs = new OverrideGraphicSettings();
-                    var c = new Color(cor.R, cor.G, cor.B);
-                    ogs.SetProjectionLineColor(c);
-                    ogs.SetCutLineColor(c);
-                    ogs.SetProjectionLineWeight(cor.LineWeight);
+                    var ogs = IsometricoExecutivoVisual.CriarOverrideRede(doc, cor);
                     vista.SetFilterOverrides(filtro.Id, ogs);
 
                     foreach (var x in grupo) cobertos.Add(x.Elemento.Id);
