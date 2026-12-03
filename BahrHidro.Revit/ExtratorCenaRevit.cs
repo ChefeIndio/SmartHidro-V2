@@ -18,6 +18,13 @@ namespace BahrHidro.Revit
     {
         private const double PesParaMetros = 0.3048;
 
+        /// <summary>Paredes do contexto arquitetônico (pés) como DTOs do Core (metros). Ids "P0", "P1"… na ordem do contexto.</summary>
+        internal static List<ParedeCena> ParedesDoContexto(RevitAutoRouter.RoutingSpatialContext contexto)
+            => contexto.Walls.Select((w, i) => new ParedeCena(
+                "P" + i.ToString(CultureInfo.InvariantCulture),
+                w.X1 * PesParaMetros, w.Y1 * PesParaMetros, w.X2 * PesParaMetros, w.Y2 * PesParaMetros,
+                w.Width * PesParaMetros, w.MinZ * PesParaMetros, w.MaxZ * PesParaMetros)).ToList();
+
         /// <param name="idParaPonto">saída: Id do aparelho na cena → ponto original (para ligar ao conector real).</param>
         public static CenaHidraulica Extrair(
             RevitAutoRouter.RoutingSpatialContext contexto,
@@ -40,10 +47,7 @@ namespace BahrHidro.Revit
                     p.OutwardDirX, p.OutwardDirY, p.Weight, diametroMm));
             }
 
-            var paredes = contexto.Walls.Select((w, i) => new ParedeCena(
-                "P" + i.ToString(CultureInfo.InvariantCulture),
-                w.X1 * PesParaMetros, w.Y1 * PesParaMetros, w.X2 * PesParaMetros, w.Y2 * PesParaMetros,
-                w.Width * PesParaMetros, w.MinZ * PesParaMetros, w.MaxZ * PesParaMetros)).ToList();
+            var paredes = ParedesDoContexto(contexto);
 
             // portas e janelas SEMPRE entram (nenhum tubo pode cortar um vão); perfis de steel frame só quando pedido
             var obstaculos = new List<ObstaculoCena>();

@@ -144,6 +144,18 @@ namespace BahrHidro.Revit
 
                 XYZ picked = uidoc.Selection.PickPoint($"Clique no local onde fica '{spec.Category}' no DWG/3D:");
 
+                // O clique indica o LADO da parede onde fica o ponto hidrossanitário: a direção parede → clique segue para o traçado
+                // (antes era (0; 1) fixo: com o clique sobre o eixo, o tubo ia sempre para +Y, qualquer que fosse o lado clicado).
+                double xM = UnitUtils.ConvertFromInternalUnits(picked.X, UnitTypeId.Meters);
+                double yM = UnitUtils.ConvertFromInternalUnits(picked.Y, UnitTypeId.Meters);
+                double zM = UnitUtils.ConvertFromInternalUnits(picked.Z, UnitTypeId.Meters);
+                var lado = BahrHidro.Core.Routing.ProjetorParede.LadoClicado(xM, yM, zM > baseZ ? zM : baseZ + spec.DefaultHeightM,
+                    ExtratorCenaRevit.ParedesDoContexto(BuildArchitecturalAndSteelContext(doc)));
+                if (!lado.Determinado)
+                    RelatorioOperacao.RegistrarAviso(lado.ParedeId == null
+                        ? $"'{spec.Category}': nenhuma parede perto do clique; o lado do ponto não pôde ser definido."
+                        : $"'{spec.Category}': o clique caiu sobre o eixo da parede e não indica o lado. Clique na face (borda) da parede, do lado do aparelho.");
+
                 return new DetectedRoutingPoint
                 {
                     IsSelected = true,
@@ -154,8 +166,8 @@ namespace BahrHidro.Revit
                     Y = Math.Round(UnitUtils.ConvertFromInternalUnits(picked.Y, UnitTypeId.Meters), 3),
                     BaseZ = baseZ,
                     PointHeightMeters = spec.DefaultHeightM,
-                    OutwardDirX = 0,
-                    OutwardDirY = 1,
+                    OutwardDirX = Math.Round(lado.NormalX, 4),
+                    OutwardDirY = Math.Round(lado.NormalY, 4),
                     Weight = spec.Weight
                 };
             }
