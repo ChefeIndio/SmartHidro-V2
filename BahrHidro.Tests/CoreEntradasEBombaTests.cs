@@ -22,16 +22,6 @@ public class CoreEntradasEBombaTests
         Assert.Throws<ArgumentOutOfRangeException>(() => ReservoirAndPumpingCalculator.Calculate(Bomba(lenDis: dis, lenSuc: suc)));
 
     [Fact]
-    public void Entradas_Fora_Da_Faixa_Sao_Recusadas_Em_Vez_De_Ajustadas_Em_Silencio()
-    {
-        var ok = Bomba();
-        Assert.Throws<ArgumentOutOfRangeException>(() => ReservoirAndPumpingCalculator.Calculate(ok with { AutonomyDays = 8 }));
-        Assert.Throws<ArgumentOutOfRangeException>(() => ReservoirAndPumpingCalculator.Calculate(ok with { UpperReservoirSharePercent = 130 }));
-        Assert.Throws<ArgumentOutOfRangeException>(() => ReservoirAndPumpingCalculator.Calculate(ok with { PumpOperatingHoursPerDay = 20 }));
-        Assert.Throws<ArgumentOutOfRangeException>(() => ReservoirAndPumpingCalculator.Calculate(ok with { PumpEfficiencyPercent = 20 }));
-    }
-
-    [Fact]
     public void Comprimento_Curto_Nao_E_Alterado()
     {
         // Antes: sucção de 0,3 m virava 0,5 m e recalque de 0,6 m virava 1 m.

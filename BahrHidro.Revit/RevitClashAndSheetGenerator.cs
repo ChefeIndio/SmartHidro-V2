@@ -154,6 +154,10 @@ namespace BahrHidro.Revit
             FamilySymbol? chosenTitleBlock = OrganizadorPranchaRevit.SelecionarCarimbo(doc);
             ElementId titleBlockId = chosenTitleBlock?.Id ?? ElementId.InvalidElementId;
 
+            var existingSheetNumbers = new HashSet<string>(
+                new FilteredElementCollector(doc).OfClass(typeof(ViewSheet)).Cast<ViewSheet>().Select(s => s.SheetNumber),
+                StringComparer.OrdinalIgnoreCase);
+
             int sheetsCreated = 0;
             int viewportsPlaced = 0;
             ViewSheet? firstSheet = null;
@@ -170,7 +174,14 @@ namespace BahrHidro.Revit
                 {
                     ViewSheet sheet = ViewSheet.Create(doc, titleBlockId);
 
-                    string finalNumber = OrganizadorPranchaRevit.ProximoNumeroFolha(doc, sIdx + 1);
+                    string baseNumber = $"HID-{sIdx + 1:D2}";
+                    string finalNumber = baseNumber;
+                    int suffix = 1;
+                    while (existingSheetNumbers.Contains(finalNumber))
+                    {
+                        finalNumber = $"{baseNumber}-{suffix++}";
+                    }
+                    existingSheetNumbers.Add(finalNumber);
 
                     try
                     {

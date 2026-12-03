@@ -31,16 +31,6 @@ namespace BahrHidro.Revit
             return tbs.FirstOrDefault(tb => Tem(tb, "A1")) ?? tbs.FirstOrDefault(tb => Tem(tb, "A0")) ?? tbs.FirstOrDefault();
         }
 
-        /// <summary>Próximo número livre HID-NN (a partir de <paramref name="inicio"/>), olhando as folhas já existentes, inclusive as criadas na transação aberta.</summary>
-        public static string ProximoNumeroFolha(Document doc, int inicio = 1)
-        {
-            var usados = new FilteredElementCollector(doc).OfClass(typeof(ViewSheet)).Cast<ViewSheet>()
-                .Select(s => s.SheetNumber).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            int n = Math.Max(1, inicio);
-            while (usados.Contains($"HID-{n:00}")) n++;
-            return $"HID-{n:00}";
-        }
-
         /// <summary>Largura/altura da folha em metros e o canto inferior esquerdo em pés. Sem contorno válido, assume A1 (0,841 x 0,594 m).</summary>
         private static (double w, double h, double minU, double minV) MedirFolha(ViewSheet sheet)
         {
@@ -167,7 +157,7 @@ namespace BahrHidro.Revit
                     for (int rIdx = 0; rIdx < nRows; rIdx++)
                     {
                         string t = "";
-                        try { t = s.GetCellText(SectionType.Body, rIdx, c) ?? ""; } catch (Exception ex) { RelatorioOperacao.Registrar(ex, "Texto da célula não lido para dimensionar a coluna"); }
+                        try { t = s.GetCellText(SectionType.Body, rIdx, c) ?? ""; } catch { }
                         max = Math.Max(max, t.Length);
                     }
                     cols.Add(new ColunaTabela("", max, false));

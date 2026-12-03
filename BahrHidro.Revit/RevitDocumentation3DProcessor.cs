@@ -154,7 +154,7 @@ namespace BahrHidro.Revit
                     FamilySymbol? titleBlock = OrganizadorPranchaRevit.SelecionarCarimbo(doc);
                     ElementId tbId = titleBlock?.Id ?? ElementId.InvalidElementId;
                     ViewSheet sheet = ViewSheet.Create(doc, tbId);
-                    sheetCode = OrganizadorPranchaRevit.ProximoNumeroFolha(doc);
+                    sheetCode = MakeUniqueSheetNumber(doc, "HID-01");
                     sheet.SheetNumber = sheetCode;
                     sheet.Name = "INSTALAÇÕES HIDROSSANITÁRIAS — ISOMÉTRICOS 2D/3D E QUANTITATIVOS (ABNT)";
 
@@ -176,7 +176,7 @@ namespace BahrHidro.Revit
                     for (int extra = 0; excedentes.Count > 0 && extra < 5; extra++)
                     {
                         ViewSheet folhaExtra = ViewSheet.Create(doc, tbId);
-                        folhaExtra.SheetNumber = OrganizadorPranchaRevit.ProximoNumeroFolha(doc);
+                        folhaExtra.SheetNumber = MakeUniqueSheetNumber(doc, "HID-01");
                         folhaExtra.Name = "INSTALAÇÕES HIDROSSANITÁRIAS — QUANTITATIVOS (CONTINUAÇÃO)";
                         var (resto, _) = OrganizadorPranchaRevit.Organizar(doc, folhaExtra, new List<View>(), excedentes);
                         if (resto.Count >= excedentes.Count) break;
@@ -703,6 +703,15 @@ namespace BahrHidro.Revit
             int n = 2;
             while (existing.Contains($"{desired} ({n})")) n++;
             return $"{desired} ({n})";
+        }
+
+        private static string MakeUniqueSheetNumber(Document doc, string prefix)
+        {
+            var existing = new FilteredElementCollector(doc).OfClass(typeof(ViewSheet)).Cast<ViewSheet>().Select(s => s.SheetNumber).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (!existing.Contains(prefix)) return prefix;
+            int n = 2;
+            while (existing.Contains($"HID-{n:00}")) n++;
+            return $"HID-{n:00}";
         }
 
         private static string SanitizeName(string raw)

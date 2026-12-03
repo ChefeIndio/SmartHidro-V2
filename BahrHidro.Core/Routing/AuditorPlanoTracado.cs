@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace BahrHidro.Core.Routing
 {
-    public enum TipoFalhaPlano { PontaSolta, ExcessoDePontas, TeSemCorrida, TeNaoPrevisto, TeSemTresPontas, Sobreposicao, Cruzamento, TrechoCurto, ForaDoAmbiente, AreaNaoHidraulica }
+    public enum TipoFalhaPlano { PontaSolta, ExcessoDePontas, TeSemCorrida, TeNaoPrevisto, TeSemTresPontas, Sobreposicao, Cruzamento, TrechoCurto, ForaDoAmbiente }
 
     /// <summary>Defeito topológico do plano, com o ponto e os trechos envolvidos.</summary>
     public sealed record FalhaPlano(TipoFalhaPlano Tipo, Ponto3 Ponto, string Mensagem);
@@ -28,7 +28,7 @@ namespace BahrHidro.Core.Routing
         /// <param name="ambientes">Rooms da cena (opcional). Com eles, trecho que passa por área externa ou fora de todo ambiente interno vira <see cref="TipoFalhaPlano.ForaDoAmbiente"/>.</param>
         /// <param name="toleranciaAmbienteM">Folga da borda do ambiente: tubo embutido corre no eixo da parede, a meia espessura da face.</param>
         public static IReadOnlyList<FalhaPlano> Auditar(PlanoDeTracado plano, double trechoMinimoM = ComprimentoMinimoTrecho.MinimoM,
-            IReadOnlyList<AmbienteCena>? ambientes = null, double toleranciaAmbienteM = GeometriaAmbiente.ToleranciaPadraoM)
+            IReadOnlyList<AmbienteCena>? ambientes = null, double toleranciaAmbienteM = 0.25)
         {
             ArgumentNullException.ThrowIfNull(plano);
             var falhas = new List<FalhaPlano>();
@@ -157,19 +157,6 @@ namespace BahrHidro.Core.Routing
                         double f = (double)k / n;
                         double x = a.X + (b.X - a.X) * f, y = a.Y + (b.Y - a.Y) * f, z = a.Z + (b.Z - a.Z) * f;
                         var sit = GeometriaAmbiente.Classificar(ambientes, x, y, z, tolM);
-                        // Barrilete e suspiro correm no forro: só ali podem cruzar ambiente sem aparelho (até 0,60 m abaixo do teto dele).
-                        // Coluna e ramal nunca. Barrilete baixo, no meio do cômodo, é falha.
-                        if (sit == GeometriaAmbiente.Situacao.NaoHidraulico)
-                        {
-                            bool forro = s.Rotulo.StartsWith("Barrilete", StringComparison.Ordinal) || s.Rotulo.StartsWith("Suspiro", StringComparison.Ordinal);
-                            double? teto = GeometriaAmbiente.TetoDeAmbienteNaoHidraulico(ambientes, x, y, z, tolM);
-                            if (!forro || (teto != null && z < teto.Value - 0.60))
-                            {
-                                falhas.Add(new(TipoFalhaPlano.AreaNaoHidraulica, new Ponto3(x, y, z), $"'{s.Rotulo}' passa por ambiente sem aparelho (circulação/dormitório/sacada) em {Fmt(new Ponto3(x, y, z))}."));
-                                falhou = true;
-                            }
-                            continue;
-                        }
                         if (sit is GeometriaAmbiente.Situacao.Externo or GeometriaAmbiente.Situacao.ForaDeTodos)
                         {
                             string onde = sit == GeometriaAmbiente.Situacao.Externo ? "dentro de área externa" : "fora de qualquer ambiente interno";

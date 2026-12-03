@@ -13,10 +13,8 @@ namespace BahrHidro.Revit
     /// </summary>
     internal static class AnalisePlanoTracado
     {
-        /// <returns>Quantidade de falhas de ambiente (área externa, fora de ambiente, ambiente sem aparelho).</returns>
-        public static int Executar(PlanoDeTracado plano, ResultadoMultiPiso? multi, List<string> logs, IReadOnlyList<AmbienteCena>? ambientes = null)
+        public static void Executar(PlanoDeTracado plano, ResultadoMultiPiso? multi, List<string> logs, IReadOnlyList<AmbienteCena>? ambientes = null)
         {
-            int foraDoAmbiente = 0;
             string carimbo = DateTime.Now.ToString("yyyyMMdd-HHmmss");
 
             try
@@ -38,7 +36,6 @@ namespace BahrHidro.Revit
             {
                 // auditoria topológica: pontas soltas, tês sem corrida reta, mais de 3 tubos num ponto, cruzamentos e pedaços curtos
                 var falhas = AuditorPlanoTracado.Auditar(plano, ambientes: ambientes);
-                foraDoAmbiente = falhas.Count(f => f.Tipo is TipoFalhaPlano.ForaDoAmbiente or TipoFalhaPlano.AreaNaoHidraulica);
                 foreach (var f in falhas.Take(12))
                 {
                     logs.Add($"[Auditoria do traçado] {f.Mensagem}");
@@ -60,7 +57,7 @@ namespace BahrHidro.Revit
             }
             catch (Exception ex) { RelatorioOperacao.Registrar(ex, "Quantitativo do plano falhou"); }
 
-            if (multi == null) return foraDoAmbiente;
+            if (multi == null) return;
             try
             {
                 foreach (var m in EsquemaVertical.ValidarContinuidade(multi))
@@ -72,7 +69,6 @@ namespace BahrHidro.Revit
                 if (arq != null) logs.Add($"[Esquema vertical] Diagrama salvo em {arq} (abra no navegador).");
             }
             catch (Exception ex) { RelatorioOperacao.Registrar(ex, "Esquema vertical falhou"); }
-            return foraDoAmbiente;
         }
 
         private static string? Gravar(string nome, string conteudo, Encoding enc)
