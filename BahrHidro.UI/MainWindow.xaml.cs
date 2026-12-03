@@ -534,11 +534,12 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
 
                 AtualizarComboDiametrosManuais(produtosDoMaterial);
 
-                double pressaoMinimaPonto = 1.0;
-                if (RedePressaoMinimaTextBox != null && !string.IsNullOrWhiteSpace(RedePressaoMinimaTextBox.Text) &&
-                    !TryParsePtBrDouble(RedePressaoMinimaTextBox.Text, out pressaoMinimaPonto))
-                    pressaoMinimaPonto = 1.0;
-                pressaoMinimaPonto = Math.Max(0.5, pressaoMinimaPonto);
+                // sem valor padrão silencioso: o campo precisa ter um número válido (NBR 5626: mínimo de 0,5 m.c.a. em qualquer ponto)
+                if (RedePressaoMinimaTextBox == null || !TryParsePtBrDouble(RedePressaoMinimaTextBox.Text, out double pressaoMinimaPonto) || pressaoMinimaPonto < 0.5)
+                {
+                    MessageBox.Show("Informe a pressão dinâmica mínima nos pontos (m.c.a., mínimo 0,5) antes de calcular.", "Smart Hidro", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
 
                 // Auditoria C12: dimensionamento iterativo com verificação de pressão dinâmica mínima nos
                 // pontos e pressão estática máxima (NBR 5626:2020). Antes: só velocidade ≤ 3 m/s.
@@ -550,7 +551,7 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
                     PressaoDinamicaMinimaPontoMca = pressaoMinimaPonto,
                     PressaoMinimaPorNo = minimoPorAparelho ? PressaoMinimaAparelho.PorNos(_network.Nodes) : new Dictionary<Guid, double>(),
                     MetodoPerda = usarFwh ? MetodoPerdaCarga.FairWhippleHsiao : MetodoPerdaCarga.DarcyWeisbach,
-                    MaterialFwh = MaterialFwh.Plastico   // PVC e PPR do catálogo são plásticos (constantes 8,69·10⁶ / 1,75 / 4,75)
+                    MaterialFwh = RugosidadeMaterial.MaterialParaFwh(materialRede.ToString())   // do material escolhido (PVC/PPR → plástico)
                 };
                 var projeto = DimensionamentoGlobal.Executar(
                     _network,
@@ -4033,19 +4034,19 @@ VerificarPressaoEstaticaMaximaVrp();
         private string _lastReservoirMemorialText = "";
         private BahrHidro.Core.Hydraulic.Pumping.ReservoirPumpingResult? _lastReservoirResult;
 
-        private static double ParseResDouble(string? raw, double fallback)
+        // Sem valor padrão silencioso (CLAUDE.md): campo vazio ou inválido recusa o cálculo e diz qual campo corrigir.
+        private static double ParseResDouble(string? raw, string campo)
         {
-            if (string.IsNullOrWhiteSpace(raw)) return fallback;
-            string cleaned = raw.Trim().Replace(',', '.');
-            return double.TryParse(cleaned, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v)
-                ? v
-                : fallback;
+            if (!string.IsNullOrWhiteSpace(raw) &&
+                double.TryParse(raw.Trim().Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v))
+                return v;
+            throw new InvalidOperationException($"Informe um número válido em \"{campo}\".");
         }
 
-        private static int ParseResInt(string? raw, int fallback)
+        private static int ParseResInt(string? raw, string campo)
         {
-            if (string.IsNullOrWhiteSpace(raw)) return fallback;
-            return int.TryParse(raw.Trim(), out int v) ? v : fallback;
+            if (!string.IsNullOrWhiteSpace(raw) && int.TryParse(raw.Trim(), out int v)) return v;
+            throw new InvalidOperationException($"Informe um número inteiro válido em \"{campo}\".");
         }
 
         private void CalcularReservatoriosBombas_Click(object sender, RoutedEventArgs e)
@@ -4076,17 +4077,17 @@ VerificarPressaoEstaticaMaximaVrp();
 
                 var input = new BahrHidro.Core.Hydraulic.Pumping.ReservoirPumpingInput(
                     Typology: typology,
-                    OccupantsCount: ParseResInt(ResOccupantsTextBox?.Text, 40),
-                    AutonomyDays: ParseResDouble(ResAutonomyDaysTextBox?.Text, 2.0),
-                    FireReserveLiters: ParseResDouble(ResRtiLitersTextBox?.Text, 6000.0),
-                    UpperReservoirSharePercent: ParseResDouble(ResUpperSplitTextBox?.Text, 40.0),
-                    PumpOperatingHoursPerDay: ParseResDouble(ResPumpHoursTextBox?.Text, 3.0),
-                    DischargeGeometricHeightMeters: ParseResDouble(ResDischargeHeightTextBox?.Text, 18.5),
-                    SuctionHeightMeters: ParseResDouble(ResSuctionHeightTextBox?.Text, 0.8),
-                    DischargePipeLengthMeters: ParseResDouble(ResDischargeLengthTextBox?.Text, 28.0),
-                    SuctionPipeLengthMeters: ParseResDouble(ResSuctionLengthTextBox?.Text, 3.5),
+                    OccupantsCount: ParseResInt(ResOccupantsTextBox?.Text, "Ocupantes"),
+                    AutonomyDays: ParseResDouble(ResAutonomyDaysTextBox?.Text, "Autonomia (dias)"),
+                    FireReserveLiters: ParseResDouble(ResRtiLitersTextBox?.Text, "Reserva de incêndio (L)"),
+                    UpperReservoirSharePercent: ParseResDouble(ResUpperSplitTextBox?.Text, "Parcela do reservatório superior (%)"),
+                    PumpOperatingHoursPerDay: ParseResDouble(ResPumpHoursTextBox?.Text, "Horas de operação da bomba"),
+                    DischargeGeometricHeightMeters: ParseResDouble(ResDischargeHeightTextBox?.Text, "Altura geométrica de recalque (m)"),
+                    SuctionHeightMeters: ParseResDouble(ResSuctionHeightTextBox?.Text, "Altura de sucção (m)"),
+                    DischargePipeLengthMeters: ParseResDouble(ResDischargeLengthTextBox?.Text, "Comprimento de recalque (m)"),
+                    SuctionPipeLengthMeters: ParseResDouble(ResSuctionLengthTextBox?.Text, "Comprimento de sucção (m)"),
                     PipeMaterial: material,
-                    PumpEfficiencyPercent: ParseResDouble(ResPumpEfficiencyTextBox?.Text, 60.0));
+                    PumpEfficiencyPercent: ParseResDouble(ResPumpEfficiencyTextBox?.Text, "Rendimento da bomba (%)"));
 
                 var res = BahrHidro.Core.Hydraulic.Pumping.ReservoirAndPumpingCalculator.Calculate(input);
                 _lastReservoirResult = res;

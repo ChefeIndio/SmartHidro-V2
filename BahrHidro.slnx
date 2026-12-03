@@ -2,7 +2,6 @@
   <Project Path="BahrHidro.Core/BahrHidro.Core.csproj" />
   <Project Path="BahrHidro.Presentation/BahrHidro.Presentation.csproj" />
   <Project Path="BahrHidro.Revit/BahrHidro.Revit.csproj" />
-  <Project Path="BahrHidro.Teste/BahrHidro.Teste.csproj" />
   <Project Path="BahrHidro.Tests/BahrHidro.Tests.csproj" />
   <Project Path="BahrHidro.UI/BahrHidro.UI.csproj" />
 </Solution>

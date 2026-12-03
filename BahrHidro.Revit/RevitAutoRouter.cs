@@ -276,8 +276,10 @@ namespace BahrHidro.Revit
                     var viaCore = TentarTracadoPeloCore(doc, request, activePoints, baseLevel, pisoBaseM, aguaQuente, supplyInfo,
                         pipeTypeId, systemTypeId, diameterFeet, context, logs, usarMultiPiso);
                     if (viaCore != null) return viaCore;
-                    if (usarMultiPiso)
-                        throw new InvalidOperationException("O gerador multi-piso não produziu trechos. Confira os pontos selecionados e o ponto da caixa d'água.");
+                    // sem motor anterior de reserva: ele ignora o lado clicado e os ambientes e poria tubos do lado errado da parede
+                    throw new InvalidOperationException(usarMultiPiso
+                        ? "O gerador multi-piso não produziu trechos. Confira os pontos selecionados e o ponto da caixa d'água."
+                        : "O motor de traçado não produziu trechos. Confira os pontos selecionados, as paredes e os ambientes (Rooms) do modelo.");
                 }
                 catch (InvalidOperationException) { throw; }   // erros de validação para o usuário (ex.: sem joelho/tê no tipo de tubo)
                 catch (System.Exception ex) when (usarMultiPiso)
@@ -288,8 +290,8 @@ namespace BahrHidro.Revit
                 }
                 catch (System.Exception ex)
                 {
-                    RelatorioOperacao.Registrar(ex, "Motor de traçado (Core) falhou; usado o motor anterior");
-                    logs.Add($"[Motor] O motor novo falhou ({ex.Message}); foi usado o motor anterior.");
+                    RelatorioOperacao.Registrar(ex, "Motor de traçado (Core) falhou");
+                    throw new InvalidOperationException($"O traçado falhou e nada foi criado: {ex.Message}\n\nDetalhe técnico (envie ao suporte): {ex.GetType().Name} em {ResumoPilha(ex)}", ex);
                 }
             }
 
@@ -752,7 +754,7 @@ namespace BahrHidro.Revit
             // redes de outros sistemas já presentes (ex.: água fria ao traçar a quente): o Core escalona cotas e afastamentos para não interceptá-las
             var redesExistentes = multiPiso ? null : ExtratorCenaRevit.LerRedesExistentes(doc, systemTypeId, pisoM - 0.5, pisoM + 3.5);
             var cena = ExtratorCenaRevit.Extrair(contexto, pontos, pisoM, request.InitialDiameterMm, multiPiso ? null : origem, request.AvoidSteelFrameClashes, out var idParaPonto, redesExistentes);
-            cena = cena with { Ambientes = ExtratorCenaRevit.LerAmbientes(doc) };
+            cena = cena with { Ambientes = GeometriaAmbiente.MarcarHidraulicos(ExtratorCenaRevit.LerAmbientes(doc), cena.Aparelhos) };
 
             const double SeparacaoAguaQuenteM = 0.05;   // prancha: AQ corre paralela à AF, ~3–5 cm acima, na mesma parede
             const double SeparacaoAguaQuenteLateralM = 0.05;
@@ -803,7 +805,20 @@ namespace BahrHidro.Revit
                 logs.Add("[Motor] O motor novo não gerou trechos; usado o motor anterior.");
                 return null;
             }
-            AnalisePlanoTracado.Executar(plano, resultadoMulti, logs, cena.Ambientes);
+            int foraDoAmbiente = AnalisePlanoTracado.Executar(plano, resultadoMulti, logs, cena.Ambientes);
+            if (foraDoAmbiente > 0)
+            {
+                // a auditoria acusou tubo em ambiente sem aparelho ou em área externa: o usuário decide antes de criar
+                var dlg = new Autodesk.Revit.UI.TaskDialog("Smart Hidro - traçado fora do ambiente hidráulico")
+                {
+                    MainInstruction = $"{foraDoAmbiente} ponto(s) do traçado passam por ambiente sem aparelho ou por área externa.",
+                    MainContent = "Veja os avisos [Auditoria do traçado] no relatório. Criar os tubos mesmo assim?",
+                    CommonButtons = Autodesk.Revit.UI.TaskDialogCommonButtons.Yes | Autodesk.Revit.UI.TaskDialogCommonButtons.No,
+                    DefaultButton = Autodesk.Revit.UI.TaskDialogResult.No
+                };
+                if (dlg.Show() != Autodesk.Revit.UI.TaskDialogResult.Yes)
+                    throw new InvalidOperationException("Traçado cancelado: passa por ambiente sem aparelho ou área externa. Ajuste os pontos/ambientes e tente de novo.");
+            }
             // traçado gerado de novo por cima do anterior: a rede fica duplicada (mesmas marcas "Tubo NN") e o dimensionamento
             // passa a mexer nas duas — inclusive nos tubos quebrados da antiga
             try

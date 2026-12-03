@@ -94,6 +94,8 @@ namespace BahrHidro.Core.Routing
             if (cena.Aparelhos.Count == 0) throw new ArgumentException("Nenhum aparelho na cena.", nameof(cena));
             op ??= new OpcoesMultiPiso();
             var alertas = new List<string>();
+            // ambientes sem aparelho (circulação, dormitório, sacada) não recebem coluna nem ramal
+            cena = cena with { Ambientes = GeometriaAmbiente.MarcarHidraulicos(cena.Ambientes, cena.Aparelhos) };
 
             // ---------- pavimentos (do mais alto ao mais baixo)
             var pisos = AgruparPisos(cena, op);
@@ -144,6 +146,7 @@ namespace BahrHidro.Core.Routing
                         var g = grupos.FirstOrDefault(x => Dist(x[0].SX, x[0].SY, p.SX, p.SY) <= op.ToleranciaAlinhamentoM);
                         if (g != null) g.Add(p); else grupos.Add(new List<Piso> { p });
                     }
+                grupos = SepararPisosForaDeAmbienteHidraulico(grupos, pisos, cena.Ambientes, alertas);
                 adotado = grupos.Any(g => g.Count > 1) ? ModoDistribuicaoVertical.ColunaCompartilhadaDerivacao : ModoDistribuicaoVertical.RamificacaoNoBarrilete;
                 foreach (var g in grupos)
                 {
@@ -551,7 +554,7 @@ namespace BahrHidro.Core.Routing
             foreach (var g in grupos)
             {
                 double cota = g.Average(a => a.CotaPisoM);
-                var (sx, sy) = Shaft(g, cena.Paredes, cota);
+                var (sx, sy) = Shaft(g, cena.Paredes, cota, cena.Ambientes);
                 var p = new Piso { Cota = cota, SX = sx, SY = sy };
                 foreach (var a in g)
                     if (RegraDescarga.Classificar(a) == TipoDescarga.ValvulaDescarga) p.Vds.Add(a); else p.Outros.Add(a);
@@ -588,6 +591,60 @@ namespace BahrHidro.Core.Routing
         /// Posição do shaft/parede hidráulica do pavimento: centro de carga (ponderado pelos pesos) levado ao eixo da parede mais próxima,
         /// do lado do ambiente (meia espessura + 5 cm). Sem parede, o próprio centro de carga.
         /// </summary>
+        /// <summary>
+        /// Shaft dentro de um ambiente que tem aparelho do grupo. Se o ponto clássico (parede mais próxima do centro de carga) cair em
+        /// circulação, dormitório ou sacada, vai para o contorno do ambiente do aparelho mais pesado, recuado para dentro dele.
+        /// </summary>
+        public static (double X, double Y) Shaft(IReadOnlyList<AparelhoCena> aparelhos, IReadOnlyList<ParedeCena> paredes, double cotaPisoM, IReadOnlyList<AmbienteCena>? ambientes)
+        {
+            var (x, y) = Shaft(aparelhos, paredes, cotaPisoM);
+            if (ambientes == null || ambientes.Count == 0) return (x, y);
+            double z = cotaPisoM + 1.0;
+            var sit = GeometriaAmbiente.Classificar(ambientes, x, y, z, ToleranciaShaftM);
+            if (sit is GeometriaAmbiente.Situacao.Valido or GeometriaAmbiente.Situacao.SemAmbienteNaCota) return (x, y);
+
+            var ref0 = aparelhos.OrderByDescending(a => a.Peso).First();
+            var amb = GeometriaAmbiente.NaCota(ambientes, z).Where(a => !a.Externo && a.Hidraulico)
+                .Where(a => GeometriaAmbiente.Contem(a.Contorno, ref0.X, ref0.Y) || GeometriaAmbiente.DistanciaAoContorno(a.Contorno, ref0.X, ref0.Y) <= ToleranciaShaftM)
+                .OrderBy(a => GeometriaAmbiente.DistanciaAoContorno(a.Contorno, ref0.X, ref0.Y)).FirstOrDefault();
+            if (amb == null) return (x, y);
+            var (qx, qy) = GeometriaAmbiente.PontoMaisProximoDoContorno(amb.Contorno, ref0.X, ref0.Y);
+            double vx = ref0.X - qx, vy = ref0.Y - qy, l = Math.Sqrt(vx * vx + vy * vy);
+            return l < 1e-6 ? (ref0.X, ref0.Y) : (qx + vx / l * 0.06, qy + vy / l * 0.06);
+        }
+
+        private const double ToleranciaShaftM = GeometriaAmbiente.ToleranciaPadraoM;
+
+        /// <summary>
+        /// Coluna compartilhada passa pelo eixo do shaft do piso mais alto. Piso cujo trecho da coluna caia em ambiente sem aparelho
+        /// (em qualquer pavimento entre o topo e ele) sai do grupo e ganha coluna própria, no shaft dele.
+        /// </summary>
+        private static List<List<Piso>> SepararPisosForaDeAmbienteHidraulico(List<List<Piso>> grupos, List<Piso> todos, IReadOnlyList<AmbienteCena>? ambientes, List<string> alertas)
+        {
+            if (ambientes == null || ambientes.Count == 0) return grupos;
+            var resultado = new List<List<Piso>>();
+            var novos = new List<List<Piso>>();
+            foreach (var g in grupos)
+            {
+                var ficam = new List<Piso> { g[0] };
+                foreach (var p in g.Skip(1))
+                {
+                    var cotas = todos.Select(x => x.Cota).Append(p.Cota).Where(c => c <= g[0].Cota + 0.01 && c >= p.Cota - 0.01).Distinct();
+                    bool ok = cotas.All(c => GeometriaAmbiente.Classificar(ambientes, g[0].SX, g[0].SY, c + 1.0, ToleranciaShaftM)
+                        is GeometriaAmbiente.Situacao.Valido or GeometriaAmbiente.Situacao.SemAmbienteNaCota);
+                    if (ok) ficam.Add(p);
+                    else
+                    {
+                        novos.Add(new List<Piso> { p });
+                        alertas.Add($"{p.Nome}: a coluna compartilhada passaria por ambiente sem aparelho (circulação/dormitório/sacada); o pavimento ganhou coluna própria no shaft dele.");
+                    }
+                }
+                resultado.Add(ficam);
+            }
+            resultado.AddRange(novos);
+            return resultado;
+        }
+
         public static (double X, double Y) Shaft(IReadOnlyList<AparelhoCena> aparelhos, IReadOnlyList<ParedeCena> paredes, double cotaPisoM)
         {
             double w = aparelhos.Sum(a => Math.Max(0.1, a.Peso));
