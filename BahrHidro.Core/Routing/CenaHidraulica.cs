@@ -8,7 +8,7 @@ namespace BahrHidro.Core.Routing
 
     public sealed record Ponto3(double X, double Y, double Z);
 
-    /// <summary>Ponto de consumo. (X,Y) = posição do aparelho; Dir = sentido da parede para o ambiente (horizontal).</summary>
+    /// <summary>Ponto de consumo. (X,Y) = posição do aparelho; Dir = sentido da parede PARA o ambiente (horizontal). Atenção: o conector da família aponta no sentido OPOSTO (do aparelho para a parede).</summary>
     public sealed record AparelhoCena(
         string Id, string Nome, string Categoria,
         double X, double Y, double CotaPisoM, double AlturaPontoM,
@@ -22,6 +22,12 @@ namespace BahrHidro.Core.Routing
     {
         public double Comprimento => Math.Sqrt((X2 - X1) * (X2 - X1) + (Y2 - Y1) * (Y2 - Y1));
     }
+
+    /// <summary>
+    /// Ambiente (Room do Revit) em planta, em metros. <c>Externo</c> = área que não recebe tubulação embutida (projeção de cobertura, jardim…).
+    /// Contorno na face acabada das paredes, polígono fechado sem repetir o 1º ponto.
+    /// </summary>
+    public sealed record AmbienteCena(string Nome, IReadOnlyList<(double X, double Y)> Contorno, bool Externo, double ZMinM, double ZMaxM);
 
     /// <summary>Caixa alinhada aos eixos do projeto: porta, janela, pilar, viga, perfil de steel frame, duto.</summary>
     public sealed record ObstaculoCena(string Categoria, double MinX, double MaxX, double MinY, double MaxY, double MinZ, double MaxZ);
@@ -40,7 +46,8 @@ namespace BahrHidro.Core.Routing
         double CotaPisoM,
         double? CotaForroM = null,
         OrigemCena? Origem = null,
-        IReadOnlyList<SegmentoTracado>? RedesExistentes = null);
+        IReadOnlyList<SegmentoTracado>? RedesExistentes = null,
+        IReadOnlyList<AmbienteCena>? Ambientes = null);
 
     /// <summary>Trecho a criar no modelo: polilinha 3D ortogonal (ou com 45° no esgoto), um diâmetro, um sistema.</summary>
     public sealed record SegmentoTracado(

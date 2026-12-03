@@ -58,6 +58,47 @@ namespace BahrHidro.Revit
         }
 
         /// <summary>
+        /// Ambientes (Rooms) do modelo e dos vínculos, em planta e em metros. Room sem área, sem contorno ou sem caixa envolvente é ignorado.
+        /// Externo = nome com projeção/cobertura/externo/jardim/quintal (<see cref="GeometriaAmbiente.PalavrasExterno"/>).
+        /// </summary>
+        public static List<AmbienteCena> LerAmbientes(Document doc)
+        {
+            var r = new List<AmbienteCena>();
+            void Ler(Document d, Transform tr)
+            {
+                var opcoes = new SpatialElementBoundaryOptions { SpatialElementBoundaryLocation = SpatialElementBoundaryLocation.Finish };
+                foreach (var room in new FilteredElementCollector(d).OfCategory(BuiltInCategory.OST_Rooms).WhereElementIsNotElementType().OfType<Autodesk.Revit.DB.Architecture.Room>())
+                {
+                    try
+                    {
+                        if (room.Area <= 0) continue;
+                        var bb = room.get_BoundingBox(null);
+                        var lacos = room.GetBoundarySegments(opcoes);
+                        if (bb == null || lacos == null || lacos.Count == 0) continue;
+                        var contorno = new List<(double X, double Y)>();
+                        foreach (var seg in lacos[0])   // 1º laço = contorno externo
+                        {
+                            var p = tr.OfPoint(seg.GetCurve().GetEndPoint(0));
+                            contorno.Add((p.X * PesParaMetros, p.Y * PesParaMetros));
+                        }
+                        if (contorno.Count < 3) continue;
+                        string nome = room.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString() ?? room.Name ?? "";
+                        double z0 = tr.OfPoint(bb.Min).Z * PesParaMetros, z1 = tr.OfPoint(bb.Max).Z * PesParaMetros;
+                        r.Add(new AmbienteCena(nome, contorno, GeometriaAmbiente.NomeIndicaExterno(nome), Math.Min(z0, z1), Math.Max(z0, z1)));
+                    }
+                    catch (System.Exception ex) { RelatorioOperacao.Registrar(ex, "Ambiente não lido para o traçado"); }
+                }
+            }
+            Ler(doc, Transform.Identity);
+            foreach (var link in new FilteredElementCollector(doc).OfClass(typeof(RevitLinkInstance)).Cast<RevitLinkInstance>())
+            {
+                var ld = link.GetLinkDocument();
+                if (ld != null) Ler(ld, link.GetTotalTransform());
+            }
+            return r;
+        }
+
+        /// <summary>
         /// Tubos retos de OUTROS sistemas já no modelo (em metros), entre as cotas dadas. O Core os usa para escalonar cotas e afastamentos
         /// (água quente × água fria × esgoto na mesma parede). Só leitura: não decide nada.
         /// </summary>

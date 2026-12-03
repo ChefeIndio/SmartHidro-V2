@@ -13,7 +13,7 @@ namespace BahrHidro.Revit
     /// </summary>
     internal static class AnalisePlanoTracado
     {
-        public static void Executar(PlanoDeTracado plano, ResultadoMultiPiso? multi, List<string> logs)
+        public static void Executar(PlanoDeTracado plano, ResultadoMultiPiso? multi, List<string> logs, IReadOnlyList<AmbienteCena>? ambientes = null)
         {
             string carimbo = DateTime.Now.ToString("yyyyMMdd-HHmmss");
 
@@ -35,7 +35,7 @@ namespace BahrHidro.Revit
             try
             {
                 // auditoria topológica: pontas soltas, tês sem corrida reta, mais de 3 tubos num ponto, cruzamentos e pedaços curtos
-                var falhas = AuditorPlanoTracado.Auditar(plano);
+                var falhas = AuditorPlanoTracado.Auditar(plano, ambientes: ambientes);
                 foreach (var f in falhas.Take(12))
                 {
                     logs.Add($"[Auditoria do traçado] {f.Mensagem}");

@@ -59,6 +59,8 @@ namespace BahrHidro.Core.Routing
     public static class GeradorTracadoAguaFria
     {
         private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
+        /// <summary>Folga entre o tubo e a face oposta da parede (m).</summary>
+        private const double CobrimentoNaParedeM = 0.01;
 
         private sealed class Term
         {
@@ -205,13 +207,14 @@ namespace BahrHidro.Core.Routing
                 if (op.ParedePorAparelho != null && op.ParedePorAparelho.TryGetValue(a.Id, out var idPreferida))
                 {
                     var so = cena.Paredes.Where(w => w.Id == idPreferida).ToList();
-                    if (so.Count > 0) p = ProjetorParede.Projetar(a.X, a.Y, a.CotaPontoM, so, op.AlcanceParedeM, direcaoPreferida: (a.DirX, a.DirY));
+                    if (so.Count > 0) p = ProjetorParede.Projetar(a.X, a.Y, a.CotaPontoM, so, op.AlcanceParedeM, direcaoPreferida: (a.DirX, a.DirY), ambientes: cena.Ambientes);
                     if (p == null) alertas.Add($"'{a.Nome}': a parede sugerida '{idPreferida}' não alcança o aparelho; usada a mais próxima.");
                 }
-                p ??= ProjetorParede.Projetar(a.X, a.Y, a.CotaPontoM, cena.Paredes, op.AlcanceParedeM, direcaoPreferida: (a.DirX, a.DirY));
+                p ??= ProjetorParede.Projetar(a.X, a.Y, a.CotaPontoM, cena.Paredes, op.AlcanceParedeM, direcaoPreferida: (a.DirX, a.DirY), ambientes: cena.Ambientes);
                 if (p != null)
                 {
                     if (!p.Perpendicular) alertas.Add($"'{a.Nome}': a parede mais próxima termina antes do aparelho (projeção presa à ponta).");
+                    if (!p.LadoNoAmbiente) alertas.Add($"'{a.Nome}': nenhuma parede alcançável tem o lado do aparelho dentro de um ambiente interno; usada a mais próxima (pode ser parede externa).");
                     proj.Add((a, p.X + p.NormalX * op.OffsetLateralM, p.Y + p.NormalY * op.OffsetLateralM, p.NormalX, p.NormalY, false));
                     var w = cena.Paredes.FirstOrDefault(x => x.Id == p.ParedeId);
                     if (w != null) espessura[a.Id] = w.EspessuraM;
@@ -239,7 +242,7 @@ namespace BahrHidro.Core.Routing
                     EspessuraM = espessura.TryGetValue(t.A.Id, out var e) ? e : 0.12 };
             }).ToList();
 
-            AlinharPrumadas(termos, op, theta, zPlano);
+            AlinharPrumadas(termos, op, theta, zPlano, alertas);
             DesviarDeVaos(termos, cena, op, theta, zPlano, alertas);
             return (alertas, theta, termos);
         }
@@ -623,7 +626,7 @@ namespace BahrHidro.Core.Routing
         /// a perna do conector até a linha tem ao menos <see cref="OpcoesTracadoAF.PernaMinimaPontaM"/> (a linha entra na parede o necessário), e o
         /// deslocamento da prumada ao longo da parede é zero ou ao menos <see cref="OpcoesTracadoAF.PernaMinimaInternaM"/> (nada de "jogo" de poucos cm).
         /// </summary>
-        private static void AlinharPrumadas(List<Term> termos, OpcoesTracadoAF op, double theta, double zPlano)
+        private static void AlinharPrumadas(List<Term> termos, OpcoesTracadoAF op, double theta, double zPlano, List<string>? alertas = null)
         {
             double gap = Math.Max(op.EspacamentoMinimoPrumadasM, op.PernaMinimaInternaM);
             // aparelhos dos DOIS lados da mesma parede (ex.: vasos de banheiros geminados) dividem a mesma linha de prumadas e o
@@ -655,8 +658,39 @@ namespace BahrHidro.Core.Routing
                         double hi = double.PositiveInfinity, lo = double.NegativeInfinity;
                         for (int i = 0; i < ordenados.Count; i++)
                         {
-                            if (ordenados[i].Sinal > 0) hi = Math.Min(hi, fixPerp[i] - op.PernaMinimaPontaM);
-                            else lo = Math.Max(lo, fixPerp[i] + op.PernaMinimaPontaM);
+                            // o pé da prumada nunca passa da face OPOSTA da parede (menos o cobrimento). A perna mínima (15 cm) em parede fina
+                            // empurrava o pé para fora dela: o tubo corria na face externa. Se a parede não comporta a perna mínima, usa-se a
+                            // mínima de ponta de aparelho (10 cm) e, em último caso, o limite da parede.
+                            double axis = ordenados[i].AlongU ? ordenados[i].Proj.V : ordenados[i].Proj.U;
+                            double meia = ordenados[i].EspessuraM > 0.04 ? ordenados[i].EspessuraM / 2.0 - CobrimentoNaParedeM : double.PositiveInfinity;
+                            bool semLugar = false;
+                            if (ordenados[i].Sinal > 0)
+                            {
+                                double longe = axis - meia;                       // face oposta (lado negativo)
+                                double h = fixPerp[i] - op.PernaMinimaPontaM;
+                                if (h < longe)
+                                {
+                                    double h2 = fixPerp[i] - ComprimentoMinimoTrecho.MinimoPontaAparelhoM;
+                                    if (h2 >= longe) h = h2; else semLugar = true;
+                                }
+                                hi = Math.Min(hi, h);
+                                if (!semLugar) lo = Math.Max(lo, longe);
+                            }
+                            else
+                            {
+                                double longe = axis + meia;                       // face oposta (lado positivo)
+                                double l = fixPerp[i] + op.PernaMinimaPontaM;
+                                if (l > longe)
+                                {
+                                    double l2 = fixPerp[i] + ComprimentoMinimoTrecho.MinimoPontaAparelhoM;
+                                    if (l2 <= longe) l = l2; else semLugar = true;
+                                }
+                                lo = Math.Max(lo, l);
+                                if (!semLugar) hi = Math.Min(hi, longe);
+                            }
+                            // conector tão dentro da parede que nem a perna de 10 cm cabe antes da face oposta: mantém a perna mínima (montável no Revit)
+                            // e avisa, em vez de recuar o pé e deixar um trecho curto demais
+                            if (semLugar) alertas?.Add($"'{ordenados[i].A.Nome}': o conector está dentro da parede ({ordenados[i].EspessuraM * 100:F0} cm) e a perna mínima não cabe; o pé da prumada pode ficar na face oposta. Confira a posição do conector ou a espessura da parede.");
                         }
                         mediana = lo <= hi ? Math.Clamp(mediana, lo, hi) : (lo + hi) / 2.0;
                     }

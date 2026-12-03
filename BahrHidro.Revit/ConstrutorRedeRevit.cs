@@ -87,7 +87,7 @@ namespace BahrHidro.Revit
             NomeacaoTubosRevit.AtribuirSequencialAosNovos(doc, todos);
 
             int tes = 0;
-            foreach (var pontoTe in plano.PontosDeTe)
+            foreach (var pontoTe in BahrHidro.Core.Routing.AuditorPlanoTracado.TesComTresPontas(plano))
                 if (CriarTe(doc, todos, ParaXyz(pontoTe))) tes++;
 
             int conexoes = todos.Count > 0 ? PipeFittingAutoConnector.ConnectPipesWithElbows(doc, todos) : 0;

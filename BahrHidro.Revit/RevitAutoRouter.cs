@@ -740,6 +740,7 @@ namespace BahrHidro.Revit
             // redes de outros sistemas já presentes (ex.: água fria ao traçar a quente): o Core escalona cotas e afastamentos para não interceptá-las
             var redesExistentes = multiPiso ? null : ExtratorCenaRevit.LerRedesExistentes(doc, systemTypeId, pisoM - 0.5, pisoM + 3.5);
             var cena = ExtratorCenaRevit.Extrair(contexto, pontos, pisoM, request.InitialDiameterMm, multiPiso ? null : origem, request.AvoidSteelFrameClashes, out var idParaPonto, redesExistentes);
+            cena = cena with { Ambientes = ExtratorCenaRevit.LerAmbientes(doc) };
 
             const double SeparacaoAguaQuenteM = 0.05;   // prancha: AQ corre paralela à AF, ~3–5 cm acima, na mesma parede
             const double SeparacaoAguaQuenteLateralM = 0.05;
@@ -790,7 +791,7 @@ namespace BahrHidro.Revit
                 logs.Add("[Motor] O motor novo não gerou trechos; usado o motor anterior.");
                 return null;
             }
-            AnalisePlanoTracado.Executar(plano, resultadoMulti, logs);
+            AnalisePlanoTracado.Executar(plano, resultadoMulti, logs, cena.Ambientes);
             // traçado gerado de novo por cima do anterior: a rede fica duplicada (mesmas marcas "Tubo NN") e o dimensionamento
             // passa a mexer nas duas — inclusive nos tubos quebrados da antiga
             try
@@ -2317,8 +2318,10 @@ namespace BahrHidro.Revit
                         if (cwConn.IsConnected) continue;
                         pontoLocal = cwConn.Origin;
                         originFeet = transform.OfPoint(cwConn.Origin);
+                        // BasisZ do conector aponta para FORA da família (do aparelho para a parede). OutwardDir é o sentido
+                        // parede → ambiente (como FacingOrientation e como TrySnap/ProjetorParede esperam): inverte.
                         XYZ d = transform.OfVector(cwConn.CoordinateSystem.BasisZ);
-                        dirXY = new XYZ(d.X, d.Y, 0);
+                        dirXY = new XYZ(-d.X, -d.Y, 0);
                         alturaVemDoConector = true;
                     }
                     else if (fi.Location is LocationPoint lp)

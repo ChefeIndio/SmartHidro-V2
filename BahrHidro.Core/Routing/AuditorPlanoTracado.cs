@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace BahrHidro.Core.Routing
 {
-    public enum TipoFalhaPlano { PontaSolta, ExcessoDePontas, TeSemCorrida, TeNaoPrevisto, TeSemTresPontas, Sobreposicao, Cruzamento, TrechoCurto }
+    public enum TipoFalhaPlano { PontaSolta, ExcessoDePontas, TeSemCorrida, TeNaoPrevisto, TeSemTresPontas, Sobreposicao, Cruzamento, TrechoCurto, ForaDoAmbiente }
 
     /// <summary>Defeito topológico do plano, com o ponto e os trechos envolvidos.</summary>
     public sealed record FalhaPlano(TipoFalhaPlano Tipo, Ponto3 Ponto, string Mensagem);
@@ -25,7 +25,10 @@ namespace BahrHidro.Core.Routing
 
         private sealed record Ponta(SegmentoTracado S, int Indice, Ponto3 P, double Dx, double Dy, double Dz);
 
-        public static IReadOnlyList<FalhaPlano> Auditar(PlanoDeTracado plano, double trechoMinimoM = ComprimentoMinimoTrecho.MinimoM)
+        /// <param name="ambientes">Rooms da cena (opcional). Com eles, trecho que passa por área externa ou fora de todo ambiente interno vira <see cref="TipoFalhaPlano.ForaDoAmbiente"/>.</param>
+        /// <param name="toleranciaAmbienteM">Folga da borda do ambiente: tubo embutido corre no eixo da parede, a meia espessura da face.</param>
+        public static IReadOnlyList<FalhaPlano> Auditar(PlanoDeTracado plano, double trechoMinimoM = ComprimentoMinimoTrecho.MinimoM,
+            IReadOnlyList<AmbienteCena>? ambientes = null, double toleranciaAmbienteM = 0.25)
         {
             ArgumentNullException.ThrowIfNull(plano);
             var falhas = new List<FalhaPlano>();
@@ -123,7 +126,46 @@ namespace BahrHidro.Core.Routing
                     if (l < (pontaAparelho ? ComprimentoMinimoTrecho.MinimoPontaAparelhoM : trechoMinimoM) - 1e-6)
                         falhas.Add(new(TipoFalhaPlano.TrechoCurto, s.Pontos[i], $"'{s.Rotulo}': pedaço de {(l * 100).ToString("F1", Pt)} cm entre conexões."));
                 }
+
+            if (ambientes is { Count: > 0 }) AuditarAmbientes(segs, ambientes, toleranciaAmbienteM, falhas);
             return falhas;
+        }
+
+        /// <summary>Pontos de tê previstos que de fato têm 3 pontas de tubo. O Construtor só cria tê aqui: tê com 2 ou 4 pontas não tem derivação útil.</summary>
+        public static IReadOnlyList<Ponto3> TesComTresPontas(PlanoDeTracado plano)
+        {
+            ArgumentNullException.ThrowIfNull(plano);
+            var segs = plano.Segmentos.Where(s => s.Pontos.Count >= 2).ToList();
+            var ext = segs.SelectMany(s => new[] { s.Pontos[0], s.Pontos[^1] }).ToList();
+            return plano.PontosDeTe.Where(t => ext.Count(p => Dist(p, t) < 1e-3) + segs.Count(s => TocaInterior(s, t)) * 2 == 3).ToList();
+        }
+
+        private static void AuditarAmbientes(List<SegmentoTracado> segs, IReadOnlyList<AmbienteCena> ambientes, double tolM, List<FalhaPlano> falhas)
+        {
+            foreach (var s in segs)
+            {
+                // alimentação (sai do reservatório/hidrômetro, que pode ficar fora do ambiente) não é julgada
+                if (s.Rotulo.EndsWith("alimentação", StringComparison.Ordinal) || s.Rotulo.Contains("saída da caixa", StringComparison.OrdinalIgnoreCase)) continue;
+                bool falhou = false;
+                for (int i = 1; i < s.Pontos.Count && !falhou; i++)
+                {
+                    var a = s.Pontos[i - 1]; var b = s.Pontos[i];
+                    double l = Dist(a, b);
+                    int n = Math.Max(1, (int)Math.Ceiling(l / 0.25));
+                    for (int k = 0; k <= n && !falhou; k++)
+                    {
+                        double f = (double)k / n;
+                        double x = a.X + (b.X - a.X) * f, y = a.Y + (b.Y - a.Y) * f, z = a.Z + (b.Z - a.Z) * f;
+                        var sit = GeometriaAmbiente.Classificar(ambientes, x, y, z, tolM);
+                        if (sit is GeometriaAmbiente.Situacao.Externo or GeometriaAmbiente.Situacao.ForaDeTodos)
+                        {
+                            string onde = sit == GeometriaAmbiente.Situacao.Externo ? "dentro de área externa" : "fora de qualquer ambiente interno";
+                            falhas.Add(new(TipoFalhaPlano.ForaDoAmbiente, new Ponto3(x, y, z), $"'{s.Rotulo}' passa {onde} em {Fmt(new Ponto3(x, y, z))}."));
+                            falhou = true;
+                        }
+                    }
+                }
+            }
         }
 
         public static string Resumo(IReadOnlyList<FalhaPlano> falhas)

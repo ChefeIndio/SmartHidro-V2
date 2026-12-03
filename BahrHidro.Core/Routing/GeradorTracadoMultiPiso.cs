@@ -379,7 +379,7 @@ namespace BahrHidro.Core.Routing
             List<Parada> paradas, List<(Ponto3 A, Ponto3 B, double R)> ocupacao, double zb, List<string> alertas)
         {
             var paredes = cena.Paredes.Where(w => w.ZMaxM >= p.Cota && w.ZMinM <= p.Cota + 1.5).ToList();
-            var proj = ProjetorParede.Projetar(vd.X, vd.Y, vd.CotaPontoM, paredes, op.Af.AlcanceParedeM, direcaoPreferida: (vd.DirX, vd.DirY));
+            var proj = ProjetorParede.Projetar(vd.X, vd.Y, vd.CotaPontoM, paredes, op.Af.AlcanceParedeM, direcaoPreferida: (vd.DirX, vd.DirY), ambientes: cena.Ambientes);
             double gap = Math.Max(op.Af.EspacamentoMinimoPrumadasM, op.Af.PernaMinimaInternaM);
             double rVd = Math.Max(op.Af.DiametroValvulaDescargaMm, RegraDescarga.DnMinimoValvulaMm) / 2000.0;
             var basesPiso = p.Outros.Count > 0 ? GeradorTracadoAguaFria.BasesDasPrumadas(cena with { Aparelhos = p.Outros, CotaPisoM = p.Cota }, ComPlanoFixo(op.Af, p.Ramal, 0.0)) : Array.Empty<(double X, double Y)>();
