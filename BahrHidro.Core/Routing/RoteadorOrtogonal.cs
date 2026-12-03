@@ -10,7 +10,15 @@ namespace BahrHidro.Core.Routing
         public Retangulo2 Expandir(double m) => new(MinU - m, MaxU + m, MinV - m, MaxV + m);
     }
 
-    public sealed record ParedePlano(Ponto2 A, Ponto2 B);
+    /// <param name="EspessuraM">Espessura da alvenaria (m). Zero = usa <see cref="OpcoesRoteamento.BandaParedeM"/> como faixa "dentro da parede".</param>
+    public sealed record ParedePlano(Ponto2 A, Ponto2 B, double EspessuraM = 0.0);
+
+    /// <summary>
+    /// Vão (porta/janela) que corta o plano do ramal mas pode ser TRANSPOSTO por cima da verga (ou por baixo do peitoril):
+    /// o tubo sobe reto dentro da parede ao lado do vão, atravessa na cota <see cref="ZPonteM"/> e desce do outro lado.
+    /// <see cref="CustoTransposicaoM"/> = 2·|Δz| + 4 curvas, em metros equivalentes, cobrado uma vez por travessia.
+    /// </summary>
+    public sealed record VaoPlano(Retangulo2 Retangulo, double ZPonteM, double CustoTransposicaoM);
 
     public sealed class OpcoesRoteamento
     {
@@ -33,6 +41,12 @@ namespace BahrHidro.Core.Routing
         /// Evita os "jogos" de poucos centímetros entre joelhos que o Revit recusa ("Line is too short").
         /// </summary>
         public double TrechoMinimoEntreConexoesM { get; init; } = ComprimentoMinimoTrecho.MinimoM;
+        /// <summary>
+        /// γ da função de custo: trecho horizontal FORA da faixa de alvenaria custa (1 + γ)·L. Zero = neutro (esgoto sob o piso,
+        /// barrilete no entreforro). Na água fria/quente embutida o padrão é 10: atravessar o ambiente só quando não existe caminho
+        /// pelas paredes (ou por cima de um vão) que custe menos que 11× o trecho aéreo.
+        /// </summary>
+        public double PenalidadeForaParede { get; init; } = 0.0;
     }
 
     /// <summary>
@@ -49,13 +63,30 @@ namespace BahrHidro.Core.Routing
         private readonly double[] _multU;           // multiplicador da aresta (iu,iv)->(iu+1,iv)
         private readonly double[] _multV;           // idem (iu,iv)->(iu,iv+1)
         private readonly double _tol;
+        private readonly int[] _vaoNo;             // índice+1 do vão que contém o nó (0 = nenhum)
+        private readonly int[] _vaoU;              // índice+1 do vão que contém o meio da aresta (iu,iv)->(iu+1,iv)
+        private readonly int[] _vaoV;
+        public IReadOnlyList<VaoPlano> Vaos { get; }
 
         public int NU => Us.Length;
         public int NV => Vs.Length;
         public int NumNos => NU * NV;
 
-        private GradeHanan(double[] us, double[] vs, bool[] bloq, byte[] pn, double[] mu, double[] mv, double tol)
-        { Us = us; Vs = vs; _bloqueado = bloq; _paredeNo = pn; _multU = mu; _multV = mv; _tol = tol; }
+        private GradeHanan(double[] us, double[] vs, bool[] bloq, byte[] pn, double[] mu, double[] mv, double tol,
+            int[] vaoNo, int[] vaoU, int[] vaoV, IReadOnlyList<VaoPlano> vaos)
+        { Us = us; Vs = vs; _bloqueado = bloq; _paredeNo = pn; _multU = mu; _multV = mv; _tol = tol; _vaoNo = vaoNo; _vaoU = vaoU; _vaoV = vaoV; Vaos = vaos; }
+
+        /// <summary>Nó dentro de um vão transponível (o tubo ali está na cota da ponte, não no plano).</summary>
+        public bool EmVao(int no) => _vaoNo[no] > 0;
+
+        /// <summary>Índice+1 do vão atravessado pela aresta do nó (iu,iv) na direção <paramref name="dir"/> (0 = nenhum).</summary>
+        public int VaoAresta(int iu, int iv, int dir) => dir switch
+        {
+            0 => _vaoU[No(iu, iv)],
+            1 => _vaoU[No(iu - 1, iv)],
+            2 => _vaoV[No(iu, iv)],
+            _ => _vaoV[No(iu, iv - 1)]
+        };
 
         public int No(int iu, int iv) => iu * NV + iv;
         public (int IU, int IV) Indices(int no) => (no / NV, no % NV);
@@ -117,12 +148,14 @@ namespace BahrHidro.Core.Routing
             _ => _multV[No(iu, iv - 1)]
         };
 
-        public static GradeHanan Criar(IEnumerable<Ponto2> chaves, IEnumerable<Retangulo2> obstaculos, IEnumerable<ParedePlano> paredes, OpcoesRoteamento? op = null, double margemM = 0.60)
+        public static GradeHanan Criar(IEnumerable<Ponto2> chaves, IEnumerable<Retangulo2> obstaculos, IEnumerable<ParedePlano> paredes, OpcoesRoteamento? op = null, double margemM = 0.60,
+            IEnumerable<VaoPlano>? vaos = null)
         {
             op ??= new OpcoesRoteamento();
             var pts = chaves.ToList();
             var obs = obstaculos.ToList();
             var par = paredes.ToList();
+            var vao = (vaos ?? Array.Empty<VaoPlano>()).ToList();
             if (pts.Count == 0) throw new ArgumentException("Nenhum ponto-chave.", nameof(chaves));
 
             double cMinU = pts.Min(p => p.U), cMaxU = pts.Max(p => p.U), cMinV = pts.Min(p => p.V), cMaxV = pts.Max(p => p.V);
@@ -140,7 +173,7 @@ namespace BahrHidro.Core.Routing
                 minV = Math.Min(minV, v - margemM); maxV = Math.Max(maxV, v + margemM);
             }
             foreach (var w in par) { Estender(w.A.U, w.A.V); Estender(w.B.U, w.B.V); }
-            foreach (var o in obs)
+            foreach (var o in obs.Concat(vao.Select(x => x.Retangulo)))
                 if (!(o.MaxU < eMinU || o.MinU > eMaxU || o.MaxV < eMinV || o.MinV > eMaxV))
                 { Estender(Math.Clamp(o.MinU, eMinU, eMaxU), Math.Clamp(o.MinV, eMinV, eMaxV)); Estender(Math.Clamp(o.MaxU, eMinU, eMaxU), Math.Clamp(o.MaxV, eMinV, eMaxV)); }
 
@@ -152,7 +185,7 @@ namespace BahrHidro.Core.Routing
                 if (aoLongoU) { if (w.A.V >= minV && w.A.V <= maxV) kv.Add(w.A.V); }
                 else if (w.A.U >= minU && w.A.U <= maxU) ku.Add(w.A.U);
             }
-            foreach (var o in obs)
+            foreach (var o in obs.Concat(vao.Select(x => x.Retangulo)))
             {
                 if (o.MaxU < minU || o.MinU > maxU || o.MaxV < minV || o.MinV > maxV) continue;
                 ku.Add(o.MinU); ku.Add(o.MaxU); kv.Add(o.MinV); kv.Add(o.MaxV);
@@ -179,20 +212,25 @@ namespace BahrHidro.Core.Routing
             // arestas cujo ponto médio está dentro de um obstáculo também ficam bloqueadas (ambas as pontas costumam estar nas bordas)
             var multU = new double[n]; var multV = new double[n];
             for (int i = 0; i < n; i++) { multU[i] = 1.0; multV[i] = 1.0; }
+            var vaoNo = new int[n]; var vaoU = new int[n]; var vaoV = new int[n];
+            int VaoEm(double u, double v) { for (int k = 0; k < vao.Count; k++) if (vao[k].Retangulo.Contem(u, v)) return k + 1; return 0; }
 
             for (int iu = 0; iu < us.Length; iu++)
                 for (int iv = 0; iv < nv; iv++)
                 {
                     int no = iu * nv + iv;
+                    vaoNo[no] = VaoEm(us[iu], vs[iv]);
                     if (iu + 1 < us.Length)
                     {
                         double mu = (us[iu] + us[iu + 1]) / 2.0;
                         multU[no] = obs.Any(o => o.Contem(mu, vs[iv])) ? double.PositiveInfinity : MultiplicadorParede(par, mu, vs[iv], true, op);
+                        vaoU[no] = VaoEm(mu, vs[iv]);
                     }
                     if (iv + 1 < nv)
                     {
                         double mv = (vs[iv] + vs[iv + 1]) / 2.0;
                         multV[no] = obs.Any(o => o.Contem(us[iu], mv)) ? double.PositiveInfinity : MultiplicadorParede(par, us[iu], mv, false, op);
+                        vaoV[no] = VaoEm(us[iu], mv);
                     }
                 }
 
@@ -206,7 +244,7 @@ namespace BahrHidro.Core.Routing
                             pn[iu * nv + iv] |= (byte)(aoLongoU ? 1 : 2);
             }
 
-            return new GradeHanan(us, vs, bloq, pn, multU, multV, op.ToleranciaChaveM);
+            return new GradeHanan(us, vs, bloq, pn, multU, multV, op.ToleranciaChaveM, vaoNo, vaoU, vaoV, vao);
         }
 
         private static double[] Preencher(List<double> chaves, double min, double max, double passo, double tol)
@@ -223,16 +261,24 @@ namespace BahrHidro.Core.Routing
             return r.ToArray();
         }
 
+        /// <summary>
+        /// wₑ da função de custo. Aresta paralela a uma parede e dentro da faixa da alvenaria (meia espessura, ou
+        /// <see cref="OpcoesRoteamento.BandaParedeM"/> quando a espessura não é conhecida): desconto. Fora de toda parede: 1 + γ.
+        /// </summary>
         private static double MultiplicadorParede(List<ParedePlano> paredes, double u, double v, bool arestaAoLongoU, OpcoesRoteamento op)
         {
             foreach (var w in paredes)
             {
                 bool paredeAoLongoU = Math.Abs(w.B.U - w.A.U) >= Math.Abs(w.B.V - w.A.V);
                 if (paredeAoLongoU != arestaAoLongoU) continue;
-                if (DistanciaAoSegmento(w, u, v) <= op.BandaParedeM) return op.DescontoParede;
+                if (DistanciaAoSegmento(w, u, v) <= FaixaDaParede(w, op)) return op.DescontoParede;
             }
-            return 1.0;
+            return paredes.Count > 0 ? 1.0 + Math.Max(0.0, op.PenalidadeForaParede) : 1.0;
         }
+
+        /// <summary>Meia-largura da faixa considerada "dentro da alvenaria" (m), medida a partir do eixo.</summary>
+        public static double FaixaDaParede(ParedePlano w, OpcoesRoteamento op)
+            => w.EspessuraM > 1e-6 ? Math.Min(op.BandaParedeM, w.EspessuraM / 2.0) + 0.005 : op.BandaParedeM;
 
         private static double DistanciaAoSegmento(ParedePlano w, double u, double v)
         {
@@ -284,6 +330,7 @@ namespace BahrHidro.Core.Routing
             temPrumada[noRaiz] = true;
             foreach (var t in ordem) if (t.No >= 0) temPrumada[t.No] = true;
             var exclusivo = new bool[g.NumNos];
+            var pePonte = new bool[g.NumNos];   // pé da subida/descida de uma travessia de vão: é curva em 3D, não recebe tê
             if (exclusivos != null) foreach (var t in ordem) if (t.No >= 0 && exclusivos.Contains(t.Id)) exclusivo[t.No] = true;
 
             var ramos = new List<RamoRoteado>();
@@ -295,14 +342,14 @@ namespace BahrHidro.Core.Routing
                 if (t.No == noRaiz) { ramos.Add(new RamoRoteado(t.Id, new[] { t.P }, true)); continue; }
 
                 // o tronco já passa em linha reta pelo nó deste aparelho: a prumada sai direto dele (tê), sem ramal extra
-                if (!exclusivo[t.No] && naArvore[t.No] && grau[t.No] == 2 && (mascara[t.No] == 0b0011 || mascara[t.No] == 0b1100))
+                if (!exclusivo[t.No] && !pePonte[t.No] && naArvore[t.No] && grau[t.No] == 2 && (mascara[t.No] == 0b0011 || mascara[t.No] == 0b1100))
                 {
                     grau[t.No] = 3;
                     ramos.Add(new RamoRoteado(t.Id, new[] { t.P }, true));
                     continue;
                 }
 
-                var caminho = Buscar(g, t.No, naArvore, grau, mascara, temPrumada, op, noRaiz, direcaoProibidaNaRaiz, exclusivo);
+                var caminho = Buscar(g, t.No, naArvore, grau, mascara, temPrumada, op, noRaiz, direcaoProibidaNaRaiz, exclusivo, pePonte);
                 if (caminho == null) { falhas.Add(t.Id); ramos.Add(new RamoRoteado(t.Id, Array.Empty<Ponto2>(), false)); continue; }
 
                 for (int i = 0; i < caminho.Count; i++)
@@ -315,6 +362,11 @@ namespace BahrHidro.Core.Routing
                         int dir = bu > au ? 0 : bu < au ? 1 : bv > av ? 2 : 3;
                         mascara[caminho[i - 1]] |= (byte)(1 << dir);
                         mascara[caminho[i]] |= (byte)(1 << (dir ^ 1));
+                        if (g.VaoAresta(au, av, dir) > 0)
+                        {
+                            if (!g.EmVao(caminho[i - 1])) pePonte[caminho[i - 1]] = true;
+                            if (!g.EmVao(caminho[i])) pePonte[caminho[i]] = true;
+                        }
                     }
                 }
                 ramos.Add(new RamoRoteado(t.Id, Comprimir(caminho.Select(g.Pos).ToList()), true));
@@ -334,8 +386,9 @@ namespace BahrHidro.Core.Routing
             return grau[no] == 1 && dirChegada < 4 && mascara[no] == (byte)(1 << dirChegada);
         }
 
-        private static List<int>? Buscar(GradeHanan g, int origem, bool[] naArvore, int[] grau, byte[] mascara, bool[] temPrumada, OpcoesRoteamento op, int noRaiz = -1, int proibida = -1, bool[]? exclusivo = null)
+        private static List<int>? Buscar(GradeHanan g, int origem, bool[] naArvore, int[] grau, byte[] mascara, bool[] temPrumada, OpcoesRoteamento op, int noRaiz = -1, int proibida = -1, bool[]? exclusivo = null, bool[]? pePonte = null)
         {
+            bool Ponte(int n) => g.EmVao(n) || (pePonte?[n] ?? false);
             // estado = (nó, direção de chegada, centímetros que ainda faltam para poder criar outra conexão)
             int cheio = (int)Math.Ceiling(Math.Max(0, op.TrechoMinimoEntreConexoesM) * 100 - 1e-6);
             int B = cheio + 1;
@@ -356,8 +409,8 @@ namespace BahrHidro.Core.Routing
                 if (d > dist[est]) continue;
                 int rem = est % B, nd5 = est / B, no = nd5 / 5, dirIn = nd5 % 5;
 
-                if (no != origem && naArvore[no] && PodeReceberJuncao(no, dirIn, grau, mascara, temPrumada) && !(exclusivo?[no] == true && grau[no] > 0)
-                    && rem == 0 && (cheio == 0 || BracosLongos(g, no, naArvore, grau, mascara, temPrumada, noRaiz, op.TrechoMinimoEntreConexoesM)))
+                if (no != origem && naArvore[no] && !Ponte(no) && PodeReceberJuncao(no, dirIn, grau, mascara, temPrumada) && !(exclusivo?[no] == true && grau[no] > 0)
+                    && rem == 0 && (cheio == 0 || BracosLongos(g, no, naArvore, grau, mascara, temPrumada, noRaiz, op.TrechoMinimoEntreConexoesM, pePonte)))
                 {
                     var caminho = new List<int>();
                     for (int e = est; e != -1; e = pai[e]) caminho.Add(e / B / 5);
@@ -373,13 +426,20 @@ namespace BahrHidro.Core.Routing
                     if (ju < 0 || jv < 0 || ju >= g.NU || jv >= g.NV) continue;
                     int viz = g.No(ju, jv);
                     if (g.Bloqueado(viz)) continue;
-                    if (naArvore[viz] && !PodeReceberJuncao(viz, dir, grau, mascara, temPrumada)) continue;
+                    if (naArvore[viz] && (Ponte(viz) || !PodeReceberJuncao(viz, dir, grau, mascara, temPrumada))) continue;
                     if (exclusivo?[viz] == true && (!naArvore[viz] || grau[viz] > 0)) continue;   // pé exclusivo: não se atravessa nem recebe 2º ramal
                     if (viz == noRaiz && proibida >= 0 && (dir ^ 1) == proibida) continue;   // chegaria à raiz pelo lado proibido
 
                     if (dirIn != 4 && dir == (dirIn ^ 1)) continue; // meia-volta nunca ajuda
                     bool curva = dirIn != 4 && dirIn != dir;
                     if (curva && rem > 0) continue;                 // curva colada na conexão anterior: tubo curto demais
+                    if (curva && g.EmVao(no)) continue;              // na ponte sobre o vão o tubo corre reto
+
+                    // travessia de vão: subir ao lado (entra) e descer do outro lado (sai) são conexões (curvas em 3D)
+                    int idxVao = g.VaoAresta(iu, iv, dir);
+                    bool entra = idxVao > 0 && !g.EmVao(no);
+                    bool sai = idxVao > 0 && !g.EmVao(viz);
+                    if (entra && rem > 0) continue;
 
                     // nós de prumada não admitem curva (tê de prumada precisa de trecho reto)
                     if (temPrumada[no] && no != origem && curva) continue;
@@ -389,6 +449,7 @@ namespace BahrHidro.Core.Routing
                     double comp = dir < 2 ? Math.Abs(g.Us[ju] - g.Us[iu]) : Math.Abs(g.Vs[jv] - g.Vs[iv]);
                     double custo = comp * mult;
                     if (curva) custo += op.CustoCurvaM;
+                    if (entra) custo += g.Vaos[idxVao - 1].CustoTransposicaoM;
 
                     // atravessar parede: toda aresta perpendicular a uma parede que toca um nó da parede paga meia penalidade
                     // (entrar + sair = penalidade inteira, qualquer que seja o zigue-zague usado para contornar a regra).
@@ -399,7 +460,12 @@ namespace BahrHidro.Core.Routing
                     if ((g.ParedeNo(viz) & bitPerp) != 0) custo += meia;
 
                     int cm = (int)Math.Round(comp * 100);
-                    int remNovo = curva ? Math.Max(0, cheio - cm) : Math.Max(0, rem - cm);
+                    int remNovo = (curva || entra) ? Math.Max(0, cheio - cm) : Math.Max(0, rem - cm);
+                    if (sai)
+                    {
+                        if (remNovo > 0) continue;                   // ponte mais curta que o mínimo entre as duas subidas
+                        remNovo = cheio;
+                    }
                     // passar reto por uma prumada ainda não ligada: ela vira tê depois, então conta como conexão
                     if (temPrumada[viz] && !naArvore[viz]) remNovo = cheio;
 
@@ -412,7 +478,7 @@ namespace BahrHidro.Core.Routing
         }
 
         /// <summary>Junção no nó: cada braço já existente até a próxima conexão (curva, tê, prumada) precisa ter o comprimento mínimo.</summary>
-        private static bool BracosLongos(GradeHanan g, int no, bool[] naArvore, int[] grau, byte[] mascara, bool[] temPrumada, int noRaiz, double minM)
+        private static bool BracosLongos(GradeHanan g, int no, bool[] naArvore, int[] grau, byte[] mascara, bool[] temPrumada, int noRaiz, double minM, bool[]? pePonte = null)
         {
             for (int dir = 0; dir < 4; dir++)
             {
@@ -426,7 +492,7 @@ namespace BahrHidro.Core.Routing
                     int viz = g.No(ju, jv);
                     len += dir < 2 ? Math.Abs(g.Us[ju] - g.Us[iu]) : Math.Abs(g.Vs[jv] - g.Vs[iv]);
                     bool reto = grau[viz] == 2 && (mascara[viz] == 0b0011 || mascara[viz] == 0b1100);
-                    if (temPrumada[viz] || viz == noRaiz || !reto) break;
+                    if (temPrumada[viz] || viz == noRaiz || !reto || (pePonte?[viz] ?? false)) break;
                     cur = viz;
                 }
                 if (len < minM - 1e-6) return false;

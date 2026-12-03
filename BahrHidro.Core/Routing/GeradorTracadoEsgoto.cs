@@ -8,34 +8,46 @@ namespace BahrHidro.Core.Routing
 {
     public sealed class OpcoesTracadoEsgoto
     {
-        public OpcoesRoteamento Roteamento { get; init; } = new();
+        /// <summary>Roteador do plano. Entre duas conexões o tubo tem ≥ 0,45 m: cabem duas curvas de 45° (0,15 m cada) e ainda sobram 0,15 m retos.</summary>
+        public OpcoesRoteamento Roteamento { get; init; } = new() { TrechoMinimoEntreConexoesM = 0.45 };
         public string Sistema { get; init; } = "Esgoto Sanitário";
-        /// <summary>Distância da saída do tubo de queda até o início do ramal (m).</summary>
-        public double DistanciaSaidaOrigemM { get; init; } = 0.20;
-        /// <summary>Entrada da caixa sifonada abaixo do piso (m).</summary>
+        /// <summary>Distância da saída do tubo de queda até o início do coletor (m). ≥ 0,36 m para caber a junção a 45° logo na saída.</summary>
+        public double DistanciaSaidaOrigemM { get; init; } = 0.50;
+        /// <summary>Profundidade MÁXIMA (mais rasa) da entrada da caixa sifonada abaixo do piso (m); a caixa desce o que o caimento exigir.</summary>
         public double EntradaCaixaAbaixoPisoM { get; init; } = 0.08;
-        /// <summary>Saída da caixa sifonada abaixo do piso (m).</summary>
-        public double SaidaCaixaAbaixoPisoM { get; init; } = 0.14;
+        /// <summary>Desnível entre a entrada e a saída da caixa sifonada (m).</summary>
+        public double SaidaCaixaAbaixoEntradaM { get; init; } = 0.06;
         /// <summary>Aparelhos de banheiro a até esta distância compartilham uma caixa sifonada (m).</summary>
         public double AlcanceCaixaM { get; init; } = 3.0;
-        /// <summary>Lado dos catetos da junção a 45° (m). 0 desliga os 45° (junção a 90°).</summary>
+        /// <summary>Cateto das curvas e junções a 45° (m). 0 desliga os 45° (não recomendado: a NBR 8160 não admite 90° na horizontal).</summary>
         public double Junção45M { get; init; } = 0.15;
         /// <summary>Cota do eixo do coletor abaixo do piso quando não há tubo de queda informado (m).</summary>
         public double ColetorAbaixoPisoM { get; init; } = 0.24;
         public double AlinhamentoM { get; init; } = 0.02;
+        /// <summary>Menor descida vertical do conector do aparelho até o ramal (m): perna de ponta, só há joelho de um lado.</summary>
+        public double DescidaMinimaAparelhoM { get; init; } = ComprimentoMinimoTrecho.MinimoPontaAparelhoM;
+        /// <summary>Menor tubo reto entre duas conexões (m).</summary>
+        public double PernaMinimaM { get; init; } = ComprimentoMinimoTrecho.MinimoM;
+        /// <summary>Declividade máxima admitida (%).</summary>
+        public double DeclividadeMaximaPercent { get; init; } = 5.0;
     }
 
     /// <summary>
-    /// Cérebro do traçado de esgoto (NBR 8160), no Core. Estrutura em dois níveis:
-    ///   nível 1: aparelhos de banheiro (lavatório, chuveiro, bidê, ralo) → CAIXA SIFONADA (um ramal secundário nunca vai direto ao tubo de queda);
-    ///   nível 2: vasos, aparelhos de cozinha/lavanderia e as caixas sifonadas → tubo de queda.
-    /// Cada nível é uma árvore de Steiner (tês, não tubos paralelos). O caimento é CONTÍNUO: a cota é calculada da raiz para as
-    /// pontas (cota = cota do pai + declividade × comprimento), com a declividade mínima da norma para o DN, que é
-    /// dimensionado pela soma de UHC a jusante. Junções horizontais saem a 45° (Y), com catetos de Junção45M.
+    /// Cérebro do traçado de esgoto (NBR 8160), no Core. Dois níveis:
+    ///   nível 1: aparelhos de banheiro (lavatório, chuveiro, bidê, ralo) → CAIXA SIFONADA (secundário nunca vai direto ao tubo de queda);
+    ///   nível 2: vasos (DN 100), cozinha/lavanderia e as caixas sifonadas → tubo de queda.
+    /// Cada nível é uma árvore de Steiner. Depois de roteada, a árvore vira um GRAFO sobre o qual:
+    ///   • cada curva de 90° vira duas de 45° (chanfro de cateto d) e cada derivação em T vira Y a 45° (a diagonal sai de K = I + d·â e entra no
+    ///     tronco em J₂ = I + d·f̂, com I = interseção dos eixos e f̂ o sentido do fluxo); a confluência de dois ramos opostos num tronco perpendicular vira
+    ///     junção dupla a 45°. O consumo de cada perna é limitado a (L − 0,15)/2 em cada ponta: sobram sempre ≥ 0,15 m retos entre conexões;
+    ///   • as cotas são calculadas da saída para as pontas: z(d) = z₀ + i·d, com i = 2 % (DN ≤ 75) ou 1 % (DN ≥ 100) — caimento CONTÍNUO, sem
+    ///     contracaimento. A caixa sifonada é posicionada DEPOIS do coletor, na cota que o coletor realmente tem ali.
+    /// O quadro de cálculo é o das paredes (prédio girado vira rotação rígida), então 0°/45°/90° valem em relação à alvenaria.
     /// </summary>
     public static class GeradorTracadoEsgoto
     {
         private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
+        private const double RaizDe2 = 1.4142135623730951;
 
         private enum Grupo { Vaso, ServidaBanheiro, Cozinha }
 
@@ -45,27 +57,60 @@ namespace BahrHidro.Core.Routing
             public Ponto2 P;
             public double Uhc;
             public int DnMin;
-            public double CotaAlvoM;      // cota máxima admitida para o fim do ramal (saída do aparelho/caixa)
             public AparelhoCena? Aparelho;
             public string? CaixaId;
         }
 
-        private sealed class No { public Ponto2 P; public int Pai = -1; public double Dist; public double Z; public List<int> Vizinhos = new(); public double Uhc; public int DnMin; }
+        private sealed class No { public Ponto2 P; public int Pai = -1; public double Dist = double.MaxValue; public double Z; public List<int> Vizinhos = new(); public double Uhc; public int DnMin; public bool Terminal; }
 
         private sealed class ArvoreResolvida
         {
             public List<No> Nos = new();
-            public List<List<int>> Corridas = new();          // ids de nó, já cortadas nos tês
+            public List<List<int>> Corridas = new();          // ids de nó, cortadas nos tês, nos pés de prumada e na saída
             public Dictionary<string, int> NoDoTerminal = new();
-            public int Raiz;
-            public int Tes;
+            public int Raiz;                                   // nó de onde o fluxo sai (tubo de queda ou raiz virtual)
+            public int NoSaida = -1;                           // ponto 0,50 m à frente do tubo de queda (início do coletor), quando há origem
             public List<Ponto2> PontosDeTe = new();
+            public List<string> Avisos = new();
         }
 
+        /// <summary>
+        /// Entrada pública. O traçado é calculado no quadro ortogonal das PAREDES (como a água fria): em prédio girado, tudo é rotacionado para
+        /// o quadro local, resolvido ali (retas a 0°/90°, diagonais a 45° exatos) e devolvido ao mundo por rotação rígida, que preserva os ângulos.
+        /// </summary>
         public static PlanoDeTracado Gerar(CenaHidraulica cena, OpcoesTracadoEsgoto? op = null)
         {
             ArgumentNullException.ThrowIfNull(cena);
             if (cena.Aparelhos.Count == 0) throw new ArgumentException("Nenhum aparelho na cena.", nameof(cena));
+            double theta = QuadroOrtogonal.EstimarAngulo(cena.Paredes.Select(w => (w.X2 - w.X1, w.Y2 - w.Y1, w.Comprimento)));
+            if (Math.Abs(theta) < 1e-12) return GerarLocal(cena, op);
+
+            Ponto2 L(double x, double y) => QuadroOrtogonal.ParaLocal(x, y, theta);
+            var local = new CenaHidraulica(
+                cena.Aparelhos.Select(a => { var p = L(a.X, a.Y); var d = L(a.DirX, a.DirY); return a with { X = p.U, Y = p.V, DirX = d.U, DirY = d.V }; }).ToList(),
+                cena.Paredes.Select(w => { var a = L(w.X1, w.Y1); var b = L(w.X2, w.Y2); return w with { X1 = a.U, Y1 = a.V, X2 = b.U, Y2 = b.V }; }).ToList(),
+                cena.Obstaculos.Select(o =>
+                {
+                    var c = new[] { L(o.MinX, o.MinY), L(o.MinX, o.MaxY), L(o.MaxX, o.MinY), L(o.MaxX, o.MaxY) };
+                    return o with { MinX = c.Min(q => q.U), MaxX = c.Max(q => q.U), MinY = c.Min(q => q.V), MaxY = c.Max(q => q.V) };
+                }).ToList(),
+                cena.CotaPisoM, cena.CotaForroM,
+                cena.Origem is OrigemCena og ? (og with { X = L(og.X, og.Y).U, Y = L(og.X, og.Y).V, DirX = L(og.DirX, og.DirY).U, DirY = L(og.DirX, og.DirY).V }) : null,
+                cena.RedesExistentes);
+
+            var pl = GerarLocal(local, op);
+            Ponto3 W(Ponto3 q) { var (x, y) = QuadroOrtogonal.ParaMundo(q.X, q.Y, theta); return new Ponto3(x, y, q.Z); }
+            var alertas = pl.Alertas.ToList();
+            alertas.Insert(0, $"Prédio girado {(theta * 180 / Math.PI).ToString("F1", PtBr)}° em relação aos eixos do projeto: esgoto alinhado às paredes (diagonais de 45° em relação a elas).");
+            return new PlanoDeTracado(
+                pl.Segmentos.Select(sg => sg with { Pontos = sg.Pontos.Select(W).ToList() }).ToList(), alertas,
+                pl.PontosDeTe.Select(W).ToList(),
+                pl.CaixasSifonadas.Select(c => c with { Topo = W(c.Topo), Entrada = W(c.Entrada), Saida = W(c.Saida) }).ToList(),
+                pl.RegistrosAuto);
+        }
+
+        private static PlanoDeTracado GerarLocal(CenaHidraulica cena, OpcoesTracadoEsgoto? op)
+        {
             op ??= new OpcoesTracadoEsgoto();
             var alertas = new List<string>();
             double piso = cena.CotaPisoM;
@@ -75,101 +120,120 @@ namespace BahrHidro.Core.Routing
             foreach (var a in cena.Aparelhos)
                 switch (Classificar(a)) { case Grupo.Vaso: vasos.Add(a); break; case Grupo.ServidaBanheiro: servidas.Add(a); break; default: cozinha.Add(a); break; }
 
-            var segmentos = new List<SegmentoTracado>();
-            var caixas = new List<CaixaSifonadaPlano>();
-            var tes = new List<Ponto3>();
-            var terminaisNivel2 = new List<Terminal>();
-
-            // ---------- nível 1: caixas sifonadas
-            var clusters = Agrupar(servidas, op.AlcanceCaixaM);
+            // ---------- nível 1 (geometria): caixas sifonadas e seus ramais
+            var caixasInfo = new List<(string Id, Ponto2 Pos, List<AparelhoCena> Cl, List<Terminal> Terms, ArvoreResolvida Arv, double Uhc, int Dn)>();
             int numCaixa = 0;
-            foreach (var cl in clusters)
+            foreach (var cl in Agrupar(servidas, op.AlcanceCaixaM))
             {
                 numCaixa++;
                 string idCx = "CS-" + numCaixa.ToString("D2", CultureInfo.InvariantCulture);
                 var pos = PosicaoDaCaixa(cl);
-                var terms = cl.Select(a => new Terminal { Id = a.Id, P = new Ponto2(a.X, a.Y), Uhc = UhcDe(a), DnMin = DnMinDe(a), Aparelho = a, CotaAlvoM = piso - 0.03 }).ToList();
-                double zEntrada = piso - op.EntradaCaixaAbaixoPisoM;
-                var arv = ResolverArvore(cena, op, terms, new Ponto2(pos.U, pos.V), zEntrada, 0, alertas, "caixa " + idCx);
+                var terms = cl.Select(a => new Terminal { Id = a.Id, P = new Ponto2(a.X, a.Y), Uhc = UhcDe(a), DnMin = DnMinDe(a), Aparelho = a }).ToList();
+                var arv = GerarGeometria(cena, op, terms, new Ponto2(pos.U, pos.V), null, alertas, "caixa " + idCx);
                 if (arv == null) { alertas.Add($"Caixa {idCx}: não foi possível rotear os aparelhos até a caixa."); continue; }
-
                 double uhcCx = terms.Sum(t => t.Uhc);
-                int dnCx = Nbr8160Tabelas.DnCaixaSifonada(uhcCx);
-                var cxTopo = new Ponto3(pos.U, pos.V, piso);
-                var cxEntrada = new Ponto3(pos.U, pos.V, zEntrada);
-                var cxSaida = new Ponto3(pos.U, pos.V, piso - op.SaidaCaixaAbaixoPisoM);
-                caixas.Add(new CaixaSifonadaPlano(idCx, cxTopo, cxEntrada, cxSaida, dnCx, cl.Select(a => a.Id).ToList()));
-                EmitirArvore(arv, terms, op, piso, segmentos, tes, alertas, $"{op.Sistema} - ramal {idCx}");
-                terminaisNivel2.Add(new Terminal { Id = idCx, P = new Ponto2(pos.U, pos.V), Uhc = uhcCx, DnMin = dnCx, CotaAlvoM = piso - op.SaidaCaixaAbaixoPisoM, CaixaId = idCx });
+                caixasInfo.Add((idCx, new Ponto2(pos.U, pos.V), cl, terms, arv, uhcCx, Nbr8160Tabelas.DnCaixaSifonada(uhcCx)));
             }
 
+            var terminaisNivel2 = caixasInfo.Select(c => new Terminal { Id = c.Id, P = c.Pos, Uhc = c.Uhc, DnMin = c.Dn, CaixaId = c.Id }).ToList();
             foreach (var a in vasos)
-                terminaisNivel2.Add(new Terminal { Id = a.Id, P = new Ponto2(a.X, a.Y), Uhc = UhcDe(a), DnMin = 100, Aparelho = a, CotaAlvoM = piso - 0.03 });
+                terminaisNivel2.Add(new Terminal { Id = a.Id, P = new Ponto2(a.X, a.Y), Uhc = UhcDe(a), DnMin = 100, Aparelho = a });
             foreach (var a in cozinha)
-                terminaisNivel2.Add(new Terminal { Id = a.Id, P = new Ponto2(a.X, a.Y), Uhc = UhcDe(a), DnMin = Math.Max(50, DnMinDe(a)), Aparelho = a, CotaAlvoM = piso - 0.03 });
+                terminaisNivel2.Add(new Terminal { Id = a.Id, P = new Ponto2(a.X, a.Y), Uhc = UhcDe(a), DnMin = Math.Max(50, DnMinDe(a)), Aparelho = a });
 
-            // ---------- nível 2: coletor até o tubo de queda
+            // ---------- nível 2 (geometria): coletor até o tubo de queda
             Ponto2 raiz; double zRaiz;
-            Ponto3? origem3 = null, saida3 = null;
+            Ponto3? origem3 = null; Ponto2? origemPt = null;
             if (cena.Origem is OrigemCena o)
             {
                 double l = Math.Sqrt(o.DirX * o.DirX + o.DirY * o.DirY);
-                double dx = l < 0.05 ? 0 : o.DirX / l, dy = l < 0.05 ? 0 : o.DirY / l;
+                double dx = l < 0.05 ? 1 : o.DirX / l, dy = l < 0.05 ? 0 : o.DirY / l;
                 origem3 = new Ponto3(o.X, o.Y, o.Z);
-                saida3 = new Ponto3(o.X + dx * op.DistanciaSaidaOrigemM, o.Y + dy * op.DistanciaSaidaOrigemM, o.Z);
-                raiz = new Ponto2(saida3.X, saida3.Y); zRaiz = o.Z;
+                origemPt = new Ponto2(o.X, o.Y);
+                raiz = new Ponto2(o.X + dx * op.DistanciaSaidaOrigemM, o.Y + dy * op.DistanciaSaidaOrigemM); zRaiz = o.Z;
             }
             else
             {
-                var longe = terminaisNivel2.OrderByDescending(t => Math.Abs(t.P.U - terminaisNivel2.Average(x => x.P.U)) + Math.Abs(t.P.V - terminaisNivel2.Average(x => x.P.V))).First();
-                raiz = longe.P; zRaiz = piso - op.ColetorAbaixoPisoM;
+                double mu = terminaisNivel2.Count == 0 ? 0 : terminaisNivel2.Average(x => x.P.U), mv = terminaisNivel2.Count == 0 ? 0 : terminaisNivel2.Average(x => x.P.V);
+                var longe = terminaisNivel2.OrderByDescending(t => Math.Abs(t.P.U - mu) + Math.Abs(t.P.V - mv)).FirstOrDefault();
+                raiz = longe?.P ?? new Ponto2(0, 0); zRaiz = piso - op.ColetorAbaixoPisoM;
                 alertas.Add("Nenhum tubo de queda informado: o coletor termina num ponto virtual no aparelho mais afastado. Ligue-o ao tubo de queda depois.");
             }
 
-            var arv2 = terminaisNivel2.Count > 0 ? ResolverArvore(cena, op, terminaisNivel2, raiz, zRaiz, 0, alertas, "coletor") : null;
-            if (arv2 != null)
-            {
-                if (origem3 != null && saida3 != null)
-                {
-                    double uhcTotal = terminaisNivel2.Sum(t => t.Uhc);
-                    int dnTotal = DnPorUhc(uhcTotal, terminaisNivel2.Max(t => t.DnMin));
-                    segmentos.Add(new SegmentoTracado($"{op.Sistema} - ligação ao tubo de queda", op.Sistema, dnTotal, 0, new[] { origem3, saida3 }));
-                }
-                EmitirArvore(arv2, terminaisNivel2, op, piso, segmentos, tes, alertas, $"{op.Sistema} - coletor");
+            var segmentos = new List<SegmentoTracado>();
+            var tes = new List<Ponto3>();
+            ArvoreResolvida? arv2 = terminaisNivel2.Count > 0 ? GerarGeometria(cena, op, terminaisNivel2, raiz, origemPt, alertas, "coletor") : null;
+            if (arv2 == null) { alertas.Add("Coletor: não foi possível rotear (obstáculos)."); return new PlanoDeTracado(segmentos, alertas, tes, new List<CaixaSifonadaPlano>()); }
 
-                foreach (var cx in caixas)
+            // ---------- cotas do coletor (da saída para as pontas) e da caixa sifonada (a partir da cota que o coletor tem nela)
+            ResolverCotas(arv2, terminaisNivel2, zRaiz);
+            EmitirArvore(arv2, terminaisNivel2, op, piso, segmentos, tes, alertas, $"{op.Sistema} - coletor");
+
+            var caixas = new List<CaixaSifonadaPlano>();
+            foreach (var c in caixasInfo)
+            {
+                if (!arv2.NoDoTerminal.TryGetValue(c.Id, out int idNo)) continue;
+                double zChegada = arv2.Nos[idNo].Z;
+                // saída da caixa = cota do coletor ali (sem degrau); a entrada fica 6 cm acima, até no máximo a 8 cm do piso
+                double entrada = Math.Min(piso - op.EntradaCaixaAbaixoPisoM, zChegada + op.SaidaCaixaAbaixoEntradaM);
+                double saida = entrada - op.SaidaCaixaAbaixoEntradaM;
+                if (saida > zChegada + 1e-6)
                 {
-                    var n = arv2.NoDoTerminal.TryGetValue(cx.Id, out int id) ? arv2.Nos[id] : null;
-                    if (n == null) continue;
-                    double zChegada = n.Z;
-                    if (zChegada < cx.Saida.Z - 1e-3)
-                        segmentos.Add(new SegmentoTracado($"{op.Sistema} - saída {cx.Id}", op.Sistema, cx.DnSaidaMm < 50 ? 50 : cx.DnSaidaMm, 0,
-                            new[] { cx.Saida, new Ponto3(cx.Saida.X, cx.Saida.Y, zChegada) }));
-                    if (zChegada > cx.Saida.Z + 1e-6)
-                        alertas.Add($"Caixa {cx.Id}: o caimento exige a cota {(zChegada - piso).ToString("F2", PtBr)} m na saída, acima da saída da caixa ({(cx.Saida.Z - piso).ToString("F2", PtBr)} m). Rebaixe o coletor ou aproxime a caixa do tubo de queda.");
+                    double degrau = saida - zChegada;
+                    if (degrau < op.PernaMinimaM - 1e-9)   // degrau entre 0 e 0,15 m: abaixa a caixa até a cota do coletor
+                    { saida = zChegada; entrada = saida + op.SaidaCaixaAbaixoEntradaM; }
                 }
+                else if (saida < zChegada - 1e-6)
+                    alertas.Add($"Caixa {c.Id}: o caimento exige a cota {(zChegada - piso).ToString("F2", PtBr)} m na saída, acima da saída da caixa ({(saida - piso).ToString("F2", PtBr)} m). Rebaixe o coletor ou aproxime a caixa do tubo de queda.");
+
+                ResolverCotas(c.Arv, c.Terms, entrada);
+                var cxTopo = new Ponto3(c.Pos.U, c.Pos.V, piso);
+                caixas.Add(new CaixaSifonadaPlano(c.Id, cxTopo, new Ponto3(c.Pos.U, c.Pos.V, entrada), new Ponto3(c.Pos.U, c.Pos.V, saida), c.Dn, c.Cl.Select(a => a.Id).ToList()));
+                EmitirArvore(c.Arv, c.Terms, op, piso, segmentos, tes, alertas, $"{op.Sistema} - ramal {c.Id}");
+                if (saida > zChegada + 1e-3)
+                    segmentos.Add(new SegmentoTracado($"{op.Sistema} - saída {c.Id}", op.Sistema, c.Dn < 50 ? 50 : c.Dn, 0,
+                        new[] { new Ponto3(c.Pos.U, c.Pos.V, saida), new Ponto3(c.Pos.U, c.Pos.V, zChegada) }));
+                if (entrada < piso - 0.20 - 1e-6)
+                    alertas.Add($"Caixa {c.Id}: o caimento do ramal leva a entrada a {(piso - entrada).ToString("F2", PtBr)} m abaixo do piso; confira o rebaixo/altura da caixa sifonada.");
             }
-            else alertas.Add("Coletor: não foi possível rotear (obstáculos).");
 
             alertas.Add($"Esgoto NBR 8160: {vasos.Count} vaso(s), {caixas.Count} caixa(s) sifonada(s), {cozinha.Count} ponto(s) de cozinha/lavanderia; caimento contínuo da ponta ao tubo de queda.");
             return new PlanoDeTracado(segmentos, alertas, tes, caixas);
         }
 
-        // ================================================================= árvore: Steiner + 45° + cotas
-        private static ArvoreResolvida? ResolverArvore(CenaHidraulica cena, OpcoesTracadoEsgoto op, List<Terminal> terms, Ponto2 raiz, double zRaiz, double _, List<string> alertas, string rotulo)
+        // ================================================================= geometria: Steiner + grafo + 45°
+        private static OpcoesRoteamento ComPernaMinima(OpcoesRoteamento r, double minM) => new()
+        {
+            PassoPreenchimentoM = r.PassoPreenchimentoM, ToleranciaChaveM = r.ToleranciaChaveM, CustoCurvaM = r.CustoCurvaM, DescontoParede = r.DescontoParede,
+            BandaParedeM = r.BandaParedeM, CustoAtravessarParedeM = r.CustoAtravessarParedeM, MaxNos = r.MaxNos, PenalidadeForaParede = r.PenalidadeForaParede,
+            TrechoMinimoEntreConexoesM = minM
+        };
+
+        private static ArvoreResolvida? GerarGeometria(CenaHidraulica cena, OpcoesTracadoEsgoto op, List<Terminal> terms, Ponto2 raiz, Ponto2? origem, List<string> alertas, string rotulo)
         {
             double piso = cena.CotaPisoM;
             var retsObs = cena.Obstaculos
                 .Where(o => o.MaxZ >= piso - 0.6 && o.MinZ <= piso)
                 .Select(o => new Retangulo2(o.MinX, o.MaxX, o.MinY, o.MaxY).Expandir(0.05)).ToList();
             var paredes = cena.Paredes.Where(w => w.ZMaxM >= piso && w.ZMinM <= piso + 0.5)
-                .Select(w => new ParedePlano(new Ponto2(w.X1, w.Y1), new Ponto2(w.X2, w.Y2))).ToList();
+                .Select(w => new ParedePlano(new Ponto2(w.X1, w.Y1), new Ponto2(w.X2, w.Y2), w.EspessuraM)).ToList();
 
             var chaves = terms.Select(t => t.P).Append(raiz).ToList();
+            if (origem is Ponto2 og) chaves.Add(og);
             var grade = GradeHanan.Criar(chaves, retsObs, paredes, op.Roteamento);
             foreach (var c in chaves) { int no = grade.NoExato(c); if (no >= 0) grade.Liberar(no); }
-            var arvore = ArvoreSteiner.Construir(grade, raiz, terms.Select(t => (t.Id, t.P)).ToList(), op.Roteamento);
-            foreach (var id in arvore.NaoRoteados) alertas.Add($"{rotulo}: '{id}' sem caminho livre.");
+
+            // pernas de 0,45 m (duas curvas de 45° + 0,15 m reto); em espaço apertado, tenta pernas menores antes de desistir de um aparelho
+            ArvoreRoteada? arvore = null; double usada = op.Roteamento.TrechoMinimoEntreConexoesM;
+            foreach (double minLeg in new[] { op.Roteamento.TrechoMinimoEntreConexoesM, 0.36, op.PernaMinimaM }.Where(m => m <= op.Roteamento.TrechoMinimoEntreConexoesM + 1e-9).Distinct())
+            {
+                arvore = ArvoreSteiner.Construir(grade, raiz, terms.Select(t => (t.Id, t.P)).ToList(), ComPernaMinima(op.Roteamento, minLeg));
+                usada = minLeg;
+                if (arvore.NaoRoteados.Count == 0) break;
+            }
+            if (usada < op.Roteamento.TrechoMinimoEntreConexoesM - 1e-9)
+                alertas.Add($"{rotulo}: espaço apertado; pernas entre conexões reduzidas a {usada.ToString("F2", PtBr)} m.");
+            foreach (var id in arvore!.NaoRoteados) alertas.Add($"{rotulo}: '{id}' sem caminho livre.");
 
             var ramos = arvore.Ramos.Where(r => r.Roteado).ToList();
             if (ramos.Count == 0) return null;
@@ -178,114 +242,193 @@ namespace BahrHidro.Core.Routing
                 .Select(p => PosProcessadorTracado.Limpar(p)).ToList();
             var polis = Intactas(alinhado, raiz) ? alinhado : bruto.Select(p => p.ToList()).ToList();
 
-            // 1ª passada: topologia a 90° só para descobrir o sentido do fluxo em cada junção
-            var passada1 = Montar(polis.Select(p => p.ToList()).ToList(), ramos.Select(r => r.TerminalId).ToList(), raiz, terms);
-            if (op.Junção45M > 0 && passada1 != null)
-                polis = Aplicar45(polis, passada1, raiz, op.Junção45M, alertas, rotulo);
+            // ---- grafo da árvore (tês inseridos nos hospedeiros) + ponto do tubo de queda
+            var g = new Grafo();
+            var termosNo = new Dictionary<string, Ponto2>();
+            for (int k = 0; k < polis.Count; k++)
+            {
+                var p = polis[k];
+                termosNo[ramos[k].TerminalId] = p[0];
+                int a = g.No(p[0]);
+                for (int i = 1; i < p.Count; i++) { int b = g.No(p[i]); g.Liga(a, b); a = b; }
+            }
+            int noRaiz = g.No(raiz);
+            for (int k = 0; k < polis.Count; k++)
+            {
+                var p = polis[k];
+                var j = p.Count >= 2 ? p[^1] : p[0];
+                if (Igual(j, raiz)) continue;
+                g.Divide(g.No(j));
+            }
+            foreach (var kv in termosNo) g.Term.Add(g.No(kv.Value));
+            int inicio = noRaiz, noOrigem = -1;
+            if (origem is Ponto2 op2) { noOrigem = g.No(op2); g.Liga(noOrigem, noRaiz); inicio = noOrigem; }
+            if (!g.Conexo(inicio)) { alertas.Add($"{rotulo}: a árvore ficou desconexa; traçado não gerado."); return null; }
 
             if (op.Junção45M > 0)
-                polis = Chanfrar90(polis, op.Junção45M);
-
-            var final = Montar(polis, ramos.Select(r => r.TerminalId).ToList(), raiz, terms);
-            if (final == null) return null;
-
-            // ---- UHC a jusante, DN e cotas (da raiz para as pontas)
-            var ordem = Enumerable.Range(0, final.Nos.Count).Where(i => final.Nos[i].Dist < double.MaxValue).OrderBy(i => final.Nos[i].Dist).ToList();
-            foreach (var t in terms) if (final.NoDoTerminal.TryGetValue(t.Id, out int idT)) { final.Nos[idT].Uhc += t.Uhc; final.Nos[idT].DnMin = Math.Max(final.Nos[idT].DnMin, t.DnMin); }
-            for (int k = ordem.Count - 1; k >= 0; k--)
             {
-                var n = final.Nos[ordem[k]];
-                if (n.Pai >= 0) { final.Nos[n.Pai].Uhc += n.Uhc; final.Nos[n.Pai].DnMin = Math.Max(final.Nos[n.Pai].DnMin, n.DnMin); }
+                var protegidos = new HashSet<(long, long)> { Grafo.K(g.P[noRaiz]) };
+                var h = Converter45(g, inicio, noRaiz, op.Junção45M, op.PernaMinimaM, alertas, rotulo);
+                if (h != null && h.Conexo(h.No(g.P[inicio])) && termosNo.Values.All(v => h.Existe(v))) { g = h; noRaiz = g.No(raiz); inicio = g.No(origem ?? raiz); noOrigem = origem is null ? -1 : inicio; }
+                else alertas.Add($"{rotulo}: conversão a 45° desfeita (a rede perderia uma conexão); mantidas as curvas originais.");
             }
-            final.Nos[final.Raiz].Z = zRaiz;
-            foreach (int i in ordem)
+            return Resolver(g, inicio, noRaiz, noOrigem, termosNo);
+        }
+
+        // ------------------------------------------------------------------ grafo
+        private sealed class Grafo
+        {
+            public readonly List<Ponto2> P = new();
+            public readonly List<HashSet<int>> Adj = new();
+            public readonly List<bool> Vivo = new();
+            public readonly HashSet<int> Term = new();
+            private readonly Dictionary<(long, long), int> _idx = new();
+
+            public static (long, long) K(Ponto2 p) => ((long)Math.Round(p.U * 10000), (long)Math.Round(p.V * 10000));
+            public int No(Ponto2 p)
             {
-                var n = final.Nos[i];
-                if (n.Pai < 0) continue;
-                var pai = final.Nos[n.Pai];
-                double len = Math.Abs(n.P.U - pai.P.U) + Math.Abs(n.P.V - pai.P.V);
-                if (Math.Min(Math.Abs(n.P.U - pai.P.U), Math.Abs(n.P.V - pai.P.V)) > 1e-6) len = Math.Sqrt(Math.Pow(n.P.U - pai.P.U, 2) + Math.Pow(n.P.V - pai.P.V, 2));
-                int dn = DnPorUhc(n.Uhc, n.DnMin);
-                n.Z = pai.Z + Nbr8160Tabelas.DeclividadeMinimaPercent(dn) / 100.0 * len;
+                var k = K(p);
+                if (_idx.TryGetValue(k, out int i) && Vivo[i]) return i;
+                i = P.Count; P.Add(p); Adj.Add(new HashSet<int>()); Vivo.Add(true); _idx[k] = i;
+                return i;
             }
-            return final;
+            public bool Existe(Ponto2 p) => _idx.TryGetValue(K(p), out int i) && Vivo[i];
+            public void Liga(int a, int b) { if (a == b) return; Adj[a].Add(b); Adj[b].Add(a); }
+            public void Corta(int a, int b) { Adj[a].Remove(b); Adj[b].Remove(a); }
+            public void Remove(int n) { foreach (int v in Adj[n].ToList()) Corta(n, v); Vivo[n] = false; _idx.Remove(K(P[n])); }
+            public IEnumerable<int> Vivos() { for (int i = 0; i < P.Count; i++) if (Vivo[i]) yield return i; }
+            public double Len(int a, int b) => Math.Sqrt((P[a].U - P[b].U) * (P[a].U - P[b].U) + (P[a].V - P[b].V) * (P[a].V - P[b].V));
+
+            /// <summary>Se o nó cai no INTERIOR de uma aresta, parte a aresta nele (tê no hospedeiro).</summary>
+            public void Divide(int j)
+            {
+                foreach (int a in Vivos().ToList())
+                    foreach (int b in Adj[a].ToList())
+                        if (a < b && a != j && b != j && SobreSegmento(P[a], P[b], P[j])) { Corta(a, b); Liga(a, j); Liga(j, b); return; }
+            }
+
+            public bool Conexo(int inicio)
+            {
+                var vis = new HashSet<int> { inicio }; var f = new Queue<int>(); f.Enqueue(inicio);
+                while (f.Count > 0) { int a = f.Dequeue(); foreach (int b in Adj[a]) if (vis.Add(b)) f.Enqueue(b); }
+                return Vivos().All(vis.Contains);
+            }
+
+            public Dictionary<int, int> Pais(int inicio)
+            {
+                var pai = new Dictionary<int, int> { [inicio] = -1 }; var f = new Queue<int>(); f.Enqueue(inicio);
+                while (f.Count > 0) { int a = f.Dequeue(); foreach (int b in Adj[a].OrderBy(x => x)) if (!pai.ContainsKey(b)) { pai[b] = a; f.Enqueue(b); } }
+                return pai;
+            }
+        }
+
+        private static (double X, double Y) Dir(Ponto2 de, Ponto2 para)
+        {
+            double dx = para.U - de.U, dy = para.V - de.V, l = Math.Sqrt(dx * dx + dy * dy);
+            return l < 1e-12 ? (0, 0) : (dx / l, dy / l);
         }
 
         /// <summary>
-        /// NBR 8160: mudança de direção horizontal com duas curvas de 45° (nunca joelho de 90°). Cada canto de 90° vira uma diagonal
-        /// de 45°; só é feito quando as duas pernas têm 2d ou mais e nenhuma ponta de ramo (junção/terminal) cai a menos de d do canto.
+        /// NBR 8160, mudança de direção horizontal só com peças de 45°. Para cada nó planeja, por vizinho, quanto da aresta é "consumido" pela
+        /// peça (cateto δ) e quais portas se ligam; depois reconstrói o grafo. Nenhum nó é editado duas vezes e o consumo de cada ponta de aresta
+        /// é ≤ (L − 0,15)/2, então a soma nas duas pontas deixa ≥ 0,15 m de tubo reto.
+        ///   curva de 90°           → duas de 45° (A na perna a, B na perna b, diagonal A–B);
+        ///   tê (tronco + ramo ⊥)   → Y: ramo corta em K = I + δ·â, a diagonal K–J₂ entra no tronco em J₂ = I + δ·f̂ (f̂ = sentido do fluxo);
+        ///   dois ramos opostos ⊥ ao tronco → junção dupla: K₁ e K₂ a δ do tê e as duas diagonais entram no tronco em B = I + δ·f̂.
         /// </summary>
-        private static List<List<Ponto2>> Chanfrar90(List<List<Ponto2>> polis, double d)
+        private static Grafo? Converter45(Grafo g, int inicio, int noRaiz, double dPref, double perna, List<string> alertas, string rotulo)
         {
-            var pontas = polis.SelectMany(p => p.Count == 0 ? Array.Empty<Ponto2>() : new[] { p[0], p[^1] }).ToList();
-            var saida = new List<List<Ponto2>>();
-            foreach (var p in polis)
+            double dMin = perna / RaizDe2;   // a diagonal d·√2 também precisa de ≥ 0,15 m
+            var pai = g.Pais(inicio);
+            var corte = new Dictionary<(int No, int Viz), double>();
+            var ligas = new Dictionary<int, List<(int, int)>>();
+            string Onde(int n) => $"({g.P[n].U.ToString("F2", PtBr)}; {g.P[n].V.ToString("F2", PtBr)})";
+
+            foreach (int n in g.Vivos().ToList())
             {
-                var r = new List<Ponto2> { p[0] };
-                for (int i = 1; i < p.Count - 1; i++)
+                if (n == inicio || g.Term.Contains(n)) continue;
+                var viz = g.Adj[n].OrderBy(x => x).ToList();
+                if (viz.Count == 2)
                 {
-                    var a = p[i - 1]; var c = p[i]; var b = p[i + 1];
-                    double ux = c.U - a.U, uy = c.V - a.V, vx = b.U - c.U, vy = b.V - c.V;
-                    double lu = Math.Sqrt(ux * ux + uy * uy), lv = Math.Sqrt(vx * vx + vy * vy);
-                    bool reto90 = lu > 1e-6 && lv > 1e-6 && Math.Abs(ux * vx + uy * vy) < 1e-6 * lu * lv;
-                    bool cabe = lu >= 2 * d - 1e-9 && lv >= 2 * d - 1e-9;
-                    bool livre = !pontas.Any(q => !Igual(q, a) && !Igual(q, b) && !Igual(q, c) && (Perto(q, c, d)));
-                    if (reto90 && cabe && livre)
-                    {
-                        r.Add(new Ponto2(c.U - ux / lu * d, c.V - uy / lu * d));
-                        r.Add(new Ponto2(c.U + vx / lv * d, c.V + vy / lv * d));
-                    }
-                    else r.Add(c);
+                    int a = viz[0], b = viz[1];
+                    var ua = Dir(g.P[n], g.P[a]); var ub = Dir(g.P[n], g.P[b]);
+                    if (Math.Abs(ua.X * ub.X + ua.Y * ub.Y) > 1e-6) continue;   // colinear: nada a fazer
+                    double d = Math.Min(dPref, Math.Min((g.Len(n, a) - perna) / 2, (g.Len(n, b) - perna) / 2));
+                    if (d < dMin - 1e-9) { alertas.Add($"{rotulo}: curva de 90° em {Onde(n)} mantida (pernas curtas demais para duas curvas de 45°)."); continue; }
+                    corte[(n, a)] = d; corte[(n, b)] = d;
+                    ligas[n] = new List<(int, int)> { (a, b) };
                 }
-                if (p.Count > 1) r.Add(p[^1]);
-                saida.Add(r);
+                else if (viz.Count == 3 && pai.TryGetValue(n, out int p) && p >= 0)
+                {
+                    var outros = viz.Where(m => m != p).ToList();
+                    int u1 = outros[0], u2 = outros[1];
+                    var up = Dir(g.P[n], g.P[p]); var d1 = Dir(g.P[n], g.P[u1]); var d2 = Dir(g.P[n], g.P[u2]);
+                    bool c1 = up.X * d1.X + up.Y * d1.Y < -0.999, c2 = up.X * d2.X + up.Y * d2.Y < -0.999;
+                    if (c1 || c2)
+                    {
+                        int r = c1 ? u1 : u2, b = c1 ? u2 : u1;
+                        double dl = Math.Min(dPref, Math.Min((g.Len(n, p) - perna) / 2, (g.Len(n, b) - perna) / 2));
+                        if (dl < dMin - 1e-9) { alertas.Add($"{rotulo}: derivação a 90° em {Onde(n)} mantida (pernas curtas demais para a junção a 45°)."); continue; }
+                        corte[(n, p)] = dl; corte[(n, b)] = dl;
+                        ligas[n] = new List<(int, int)> { (r, p), (b, p) };
+                    }
+                    else
+                    {
+                        double dl = Math.Min(dPref, Math.Min((g.Len(n, p) - perna) / 2, Math.Min((g.Len(n, u1) - perna) / 2, (g.Len(n, u2) - perna) / 2)));
+                        if (dl < dMin - 1e-9) { alertas.Add($"{rotulo}: confluência em T em {Onde(n)} mantida (pernas curtas demais para a junção dupla a 45°)."); continue; }
+                        corte[(n, p)] = dl; corte[(n, u1)] = dl; corte[(n, u2)] = dl;
+                        ligas[n] = new List<(int, int)> { (u1, p), (u2, p) };
+                    }
+                }
             }
-            return saida;
+
+            Ponto2 Porta(int n, int m)
+            {
+                double c = corte.TryGetValue((n, m), out var v) ? v : 0.0;
+                var u = Dir(g.P[n], g.P[m]);
+                return new Ponto2(g.P[n].U + u.X * c, g.P[n].V + u.Y * c);
+            }
+
+            var h = new Grafo();
+            foreach (int u in g.Vivos())
+                foreach (int v in g.Adj[u])
+                    if (u < v) { var pu = Porta(u, v); var pv = Porta(v, u); h.Liga(h.No(pu), h.No(pv)); }
+            foreach (var (n, lst) in ligas)
+                foreach (var (m1, m2) in lst) h.Liga(h.No(Porta(n, m1)), h.No(Porta(n, m2)));
+            foreach (int t in g.Term) h.Term.Add(h.No(g.P[t]));
+
+            // nós colineares que sobraram (o tê original do Y) deixam de existir: o tubo é uma reta só
+            var proteg = new HashSet<(long, long)> { Grafo.K(g.P[inicio]), Grafo.K(g.P[noRaiz]) };
+            foreach (int t in g.Term) proteg.Add(Grafo.K(g.P[t]));
+            bool mudou = true;
+            while (mudou)
+            {
+                mudou = false;
+                foreach (int n in h.Vivos().ToList())
+                {
+                    if (h.Adj[n].Count != 2 || proteg.Contains(Grafo.K(h.P[n]))) continue;
+                    var v = h.Adj[n].ToList();
+                    var ua = Dir(h.P[n], h.P[v[0]]); var ub = Dir(h.P[n], h.P[v[1]]);
+                    if (ua.X * ub.X + ua.Y * ub.Y > -0.999999) continue;
+                    h.Remove(n); h.Liga(v[0], v[1]); mudou = true;
+                }
+            }
+            return h;
         }
 
-        private static bool Perto(Ponto2 q, Ponto2 c, double d) => Math.Abs(q.U - c.U) < d - 1e-9 && Math.Abs(q.V - c.V) < d - 1e-9;
-
-        /// <summary>Insere as junções nos hospedeiros, monta o grafo e calcula pai/distância a partir da raiz.</summary>
-        private static ArvoreResolvida? Montar(List<List<Ponto2>> polis, List<string> ids, Ponto2 raiz, List<Terminal> terms)
+        /// <summary>Grafo final → árvore com pai, distância, corridas (cortadas nos tês, pés e na saída) e pontos de tê.</summary>
+        private static ArvoreResolvida Resolver(Grafo g, int inicio, int noRaiz, int noOrigem, Dictionary<string, Ponto2> termosNo)
         {
             var r = new ArvoreResolvida();
-            var cortes = polis.Select(_ => new SortedSet<int>()).ToList();
-            for (int k = 0; k < polis.Count; k++)
-            {
-                var j = polis[k][^1];
-                if (Igual(j, raiz)) continue;
-                if (polis[k].Count == 1) j = polis[k][0];
-                bool achou = false;
-                for (int h = 0; h < polis.Count && !achou; h++)
-                {
-                    if (h == k) continue;
-                    var host = polis[h];
-                    for (int s = 0; s < host.Count; s++)
-                    {
-                        if (Igual(host[s], j)) { achou = true; break; }
-                        if (s + 1 < host.Count && SobreSegmento(host[s], host[s + 1], j)) { host.Insert(s + 1, j); achou = true; break; }
-                    }
-                }
-                if (achou && !r.PontosDeTe.Any(t => Igual(t, j))) r.PontosDeTe.Add(j);
-            }
+            var map = new Dictionary<int, int>();
+            foreach (int n in g.Vivos()) { map[n] = r.Nos.Count; r.Nos.Add(new No { P = g.P[n], Terminal = g.Term.Contains(n) }); }
+            foreach (int n in g.Vivos()) foreach (int m in g.Adj[n]) r.Nos[map[n]].Vizinhos.Add(map[m]);
+            r.Raiz = map[inicio];
+            r.NoSaida = noOrigem >= 0 && g.Adj[inicio].Count > 0 ? map[g.Adj[inicio].Min()] : -1;   // 1º ponto à frente do tubo de queda
+            foreach (var kv in termosNo) r.NoDoTerminal[kv.Key] = map[g.No(kv.Value)];
 
-            var indice = new Dictionary<(long, long), int>();
-            int No(Ponto2 p)
-            {
-                var chave = ((long)Math.Round(p.U * 10000), (long)Math.Round(p.V * 10000));
-                if (!indice.TryGetValue(chave, out int id)) { id = r.Nos.Count; indice[chave] = id; r.Nos.Add(new No { P = p, Dist = double.MaxValue }); }
-                return id;
-            }
-            foreach (var p in polis)
-                for (int i = 0; i < p.Count; i++)
-                {
-                    int a = No(p[i]);
-                    if (i + 1 < p.Count) { int b = No(p[i + 1]); if (a != b) { if (!r.Nos[a].Vizinhos.Contains(b)) r.Nos[a].Vizinhos.Add(b); if (!r.Nos[b].Vizinhos.Contains(a)) r.Nos[b].Vizinhos.Add(a); } }
-                }
-            r.Raiz = No(raiz);
-
-            var fila = new Queue<int>();
-            r.Nos[r.Raiz].Dist = 0; fila.Enqueue(r.Raiz);
+            r.Nos[r.Raiz].Dist = 0;
+            var fila = new Queue<int>(); fila.Enqueue(r.Raiz);
             while (fila.Count > 0)
             {
                 int a = fila.Dequeue();
@@ -295,62 +438,60 @@ namespace BahrHidro.Core.Routing
                     if (d < r.Nos[b].Dist - 1e-9) { r.Nos[b].Dist = d; r.Nos[b].Pai = a; fila.Enqueue(b); }
                 }
             }
-            for (int k = 0; k < ids.Count; k++) r.NoDoTerminal[ids[k]] = No(polis[k][0]);
 
-            // corridas: cada polilinha cortada nos nós com 3+ vizinhos
-            foreach (var p in polis)
+            bool Especial(int i) => r.Nos[i].Vizinhos.Count != 2 || r.Nos[i].Terminal || i == r.Raiz || i == r.NoSaida;
+            var vistas = new HashSet<(int, int)>();
+            for (int i = 0; i < r.Nos.Count; i++)
             {
-                var atual = new List<int>();
-                for (int i = 0; i < p.Count; i++)
+                if (!Especial(i)) continue;
+                foreach (int viz in r.Nos[i].Vizinhos.OrderBy(x => x))
                 {
-                    int id = No(p[i]);
-                    atual.Add(id);
-                    if (i > 0 && i < p.Count - 1 && r.Nos[id].Vizinhos.Count >= 3) { r.Corridas.Add(atual); atual = new List<int> { id }; }
+                    if (vistas.Contains((i, viz))) continue;
+                    var corr = new List<int> { i }; int ant = i, cur = viz;
+                    while (true)
+                    {
+                        corr.Add(cur);
+                        if (Especial(cur)) break;
+                        int prox = r.Nos[cur].Vizinhos.First(x => x != ant);
+                        ant = cur; cur = prox;
+                    }
+                    vistas.Add((corr[0], corr[1])); vistas.Add((corr[^1], corr[^2]));
+                    r.Corridas.Add(corr);
                 }
-                if (atual.Count >= 2) r.Corridas.Add(atual);
             }
-            r.Tes = r.PontosDeTe.Count;
-            return r.Nos.All(n => n.Dist < double.MaxValue) ? r : null;
+            // tê = 3 tubos num ponto (3 horizontais, ou 2 horizontais + a descida do aparelho)
+            for (int i = 0; i < r.Nos.Count; i++)
+                if (r.Nos[i].Vizinhos.Count + (r.Nos[i].Terminal ? 1 : 0) >= 3 && r.Nos[i].Vizinhos.Count >= 2) r.PontosDeTe.Add(r.Nos[i].P);
+            return r;
         }
 
-        /// <summary>Junções horizontais a 45°: o ramo chega à calha pelo cateto de 45° no sentido do fluxo (Y, não T).</summary>
-        private static List<List<Ponto2>> Aplicar45(List<List<Ponto2>> polis, ArvoreResolvida g, Ponto2 raiz, double d, List<string> alertas, string rotulo)
+        // ------------------------------------------------------------------ cotas
+        /// <summary>
+        /// UHC a jusante, DN e cotas da saída (cota zRaiz) para as pontas: z_filho = z_pai + i(DN)·L. A declividade é a mínima da norma para o DN
+        /// (2 % até DN 75; 1 % a partir de DN 100), logo a cota nunca desce no sentido contrário ao fluxo.
+        /// </summary>
+        private static void ResolverCotas(ArvoreResolvida a, List<Terminal> terms, double zRaiz)
         {
-            var saida = polis.Select(p => p.ToList()).ToList();
-            for (int k = 0; k < saida.Count; k++)
+            foreach (var n in a.Nos) { n.Uhc = 0; n.DnMin = 0; }
+            var ordem = Enumerable.Range(0, a.Nos.Count).Where(i => a.Nos[i].Dist < double.MaxValue).OrderBy(i => a.Nos[i].Dist).ToList();
+            foreach (var t in terms)
+                if (a.NoDoTerminal.TryGetValue(t.Id, out int id)) { a.Nos[id].Uhc += t.Uhc; a.Nos[id].DnMin = Math.Max(a.Nos[id].DnMin, t.DnMin); }
+            for (int k = ordem.Count - 1; k >= 0; k--)
             {
-                var p = saida[k];
-                if (p.Count < 2) continue;
-                var j = p[^1];
-                if (Igual(j, raiz)) continue;
-                int idJ = g.Nos.FindIndex(n => Igual(n.P, j));
-                if (idJ < 0 || g.Nos[idJ].Vizinhos.Count != 3) continue;
-
-                // vizinho do tronco = o que NÃO é o ponto anterior do ramo; o pai (a jusante) é o mais próximo da raiz
-                var anterior = p[^2];
-                var hospedeiros = g.Nos[idJ].Vizinhos.Where(v => !Igual(g.Nos[v].P, anterior)).ToList();
-                if (hospedeiros.Count != 2) continue;
-                int idPai = g.Nos[idJ].Pai;
-                if (idPai < 0 || !hospedeiros.Contains(idPai)) continue;
-                var pai = g.Nos[idPai].P;
-
-                double fu = pai.U - j.U, fv = pai.V - j.V, fl = Math.Sqrt(fu * fu + fv * fv);
-                double au = anterior.U - j.U, av = anterior.V - j.V, al = Math.Sqrt(au * au + av * av);
-                if (fl < d + 0.10 || al < d + 0.05) continue;
-                fu /= fl; fv /= fl; au /= al; av /= al;
-                if (Math.Abs(fu * au + fv * av) > 1e-6) continue;   // só junções perpendiculares
-
-                var j2 = new Ponto2(j.U + fu * d, j.V + fv * d);
-                var kk = new Ponto2(j.U + au * d, j.V + av * d);
-                // o tronco deve ser reto de J até J2 (sem vértice entre eles) e o ponto J não pode ser um vértice original do tronco
-                bool jEraVerticeDeTronco = false;
-                for (int h = 0; h < polis.Count && !jEraVerticeDeTronco; h++) if (h != k) jEraVerticeDeTronco = polis[h].Any(q => Igual(q, j));
-                if (jEraVerticeDeTronco) continue;
-
-                p.RemoveAt(p.Count - 1);
-                p.Add(kk); p.Add(j2);
+                var n = a.Nos[ordem[k]];
+                if (n.Pai >= 0) { a.Nos[n.Pai].Uhc += n.Uhc; a.Nos[n.Pai].DnMin = Math.Max(a.Nos[n.Pai].DnMin, n.DnMin); }
             }
-            return saida;
+            a.Nos[a.Raiz].Z = zRaiz;
+            foreach (int i in ordem)
+            {
+                var n = a.Nos[i];
+                if (n.Pai < 0) continue;
+                var pai = a.Nos[n.Pai];
+                double len = Math.Sqrt(Math.Pow(n.P.U - pai.P.U, 2) + Math.Pow(n.P.V - pai.P.V, 2));
+                int dn = DnPorUhc(n.Uhc, Math.Max(n.DnMin, 40));
+                // a ligação ao tubo de queda é horizontal (a cota da origem é a do tubo de queda); o caimento começa depois dela
+                n.Z = (i == a.NoSaida && n.Pai == a.Raiz) ? pai.Z : pai.Z + Nbr8160Tabelas.DeclividadeMinimaPercent(dn) / 100.0 * len;
+            }
         }
 
         // ================================================================= saída
@@ -360,10 +501,14 @@ namespace BahrHidro.Core.Routing
             foreach (var corrida in arv.Corridas)
             {
                 var pts = corrida.Select(i => new Ponto3(arv.Nos[i].P.U, arv.Nos[i].P.V, arv.Nos[i].Z)).ToList();
-                var noJusante = arv.Nos[corrida[0]].Dist <= arv.Nos[corrida[^1]].Dist ? arv.Nos[corrida[^1]] : arv.Nos[corrida[0]];
-                int dn = DnPorUhc(noJusante.Uhc, noJusante.DnMin);
+                // a corrida corre do nó mais perto da saída para o mais longe; o DN é o do trecho (soma de UHC do nó de montante... a jusante do trecho)
+                bool invertida = arv.Nos[corrida[0]].Dist > arv.Nos[corrida[^1]].Dist;
+                var noMontante = invertida ? arv.Nos[corrida[0]] : arv.Nos[corrida[^1]];
+                int dn = DnPorUhc(noMontante.Uhc, Math.Max(noMontante.DnMin, 40));
+                bool ligacao = arv.NoSaida >= 0 && corrida.Count == 2 && (corrida.Contains(arv.Raiz) && corrida.Contains(arv.NoSaida));
                 n++;
-                segmentos.Add(new SegmentoTracado($"{rotulo} ({n})", op.Sistema, dn, Nbr8160Tabelas.DeclividadeMinimaPercent(dn), pts));
+                string rot = ligacao ? $"{op.Sistema} - ligação ao tubo de queda" : $"{rotulo} ({n})";
+                segmentos.Add(new SegmentoTracado(rot, op.Sistema, dn, ligacao ? 0 : Nbr8160Tabelas.DeclividadeMinimaPercent(dn), pts));
             }
             foreach (var p in arv.PontosDeTe)
             {
@@ -377,11 +522,14 @@ namespace BahrHidro.Core.Routing
                 if (t.Aparelho == null || !arv.NoDoTerminal.TryGetValue(t.Id, out int id)) continue;
                 double zFim = arv.Nos[id].Z;
                 var a = t.Aparelho;
-                if (zFim > t.CotaAlvoM + 1e-6)
+                double limite = a.CotaPisoM - op.DescidaMinimaAparelhoM;
+                if (zFim > a.CotaPisoM - 1e-6)
                 {
-                    alertas.Add($"'{a.Nome}': o caimento exige a cota {(zFim - piso).ToString("F2", PtBr)} m no início do ramal, acima do limite de {(t.CotaAlvoM - piso).ToString("F2", PtBr)} m. Reduza o comprimento do ramal ou rebaixe o coletor.");
+                    alertas.Add($"'{a.Nome}': o caimento exige a cota {(zFim - piso).ToString("F2", PtBr)} m no início do ramal, acima do piso. Reduza o comprimento do ramal ou rebaixe o coletor.");
                     continue;
                 }
+                if (zFim > limite + 1e-6)
+                    alertas.Add($"'{a.Nome}': o caimento exige a cota {(zFim - piso).ToString("F2", PtBr)} m no início do ramal, acima do limite de {(limite - piso).ToString("F2", PtBr)} m (descida mínima de {op.DescidaMinimaAparelhoM.ToString("F2", PtBr)} m). Reduza o comprimento do ramal ou rebaixe o coletor.");
                 int dnV = DnPorUhc(t.Uhc, t.DnMin);
                 segmentos.Add(new SegmentoTracado($"{op.Sistema} - descida {a.Nome}", op.Sistema, dnV, 0,
                     new[] { new Ponto3(a.X, a.Y, a.CotaPisoM), new Ponto3(a.X, a.Y, zFim) }, a.Id));

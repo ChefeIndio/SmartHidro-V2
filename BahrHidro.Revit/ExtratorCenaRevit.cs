@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Plumbing;
 using BahrHidro.Core.Routing;
 using BahrHidro.UI;
 
@@ -24,7 +26,8 @@ namespace BahrHidro.Revit
             double diametroMm,
             (string Nome, double XFt, double YFt, double ZFt, double DirX, double DirY)? origem,
             bool incluirObstaculos,
-            out Dictionary<string, DetectedRoutingPoint> idParaPonto)
+            out Dictionary<string, DetectedRoutingPoint> idParaPonto,
+            IReadOnlyList<SegmentoTracado>? redesExistentes = null)
         {
             idParaPonto = new Dictionary<string, DetectedRoutingPoint>();
             var aparelhos = new List<AparelhoCena>();
@@ -51,8 +54,43 @@ namespace BahrHidro.Revit
                 ? new OrigemCena(s.Nome, s.XFt * PesParaMetros, s.YFt * PesParaMetros, s.ZFt * PesParaMetros, s.DirX, s.DirY)
                 : null;
 
-            return new CenaHidraulica(aparelhos, paredes, obstaculos, cotaPisoM, null, o);
+            return new CenaHidraulica(aparelhos, paredes, obstaculos, cotaPisoM, null, o, redesExistentes);
         }
+
+        /// <summary>
+        /// Tubos retos de OUTROS sistemas já no modelo (em metros), entre as cotas dadas. O Core os usa para escalonar cotas e afastamentos
+        /// (água quente × água fria × esgoto na mesma parede). Só leitura: não decide nada.
+        /// </summary>
+        public static List<SegmentoTracado> LerRedesExistentes(Document doc, ElementId sistemaAtualId, double zMinM, double zMaxM)
+        {
+            var r = new List<SegmentoTracado>();
+            int n = 0;
+            foreach (Pipe p in new FilteredElementCollector(doc).OfClass(typeof(Pipe)).Cast<Pipe>())
+            {
+                var sid = p.get_Parameter(BuiltInParameter.RBS_PIPING_SYSTEM_TYPE_PARAM)?.AsElementId() ?? ElementId.InvalidElementId;
+                if (sid == sistemaAtualId) continue;
+                if (p.Location is not LocationCurve lc || lc.Curve is not Line l) continue;
+                var a = l.GetEndPoint(0); var b = l.GetEndPoint(1);
+                double za = a.Z * PesParaMetros, zb = b.Z * PesParaMetros;
+                if (Math.Max(za, zb) < zMinM || Math.Min(za, zb) > zMaxM) continue;
+                double dnFt = p.get_Parameter(BuiltInParameter.RBS_PIPE_DIAMETER_PARAM)?.AsDouble() ?? 0;
+                double dnMm = UnitUtils.ConvertFromInternalUnits(dnFt, UnitTypeId.Millimeters);
+                if (dnMm <= 0) continue;
+                string sistema = NomeDoSistema(doc.GetElement(sid) as PipingSystemType);
+                r.Add(new SegmentoTracado($"{sistema} existente {++n}", sistema, dnMm, 0,
+                    new[] { new Ponto3(a.X * PesParaMetros, a.Y * PesParaMetros, za), new Ponto3(b.X * PesParaMetros, b.Y * PesParaMetros, zb) }));
+            }
+            return r;
+        }
+
+        private static string NomeDoSistema(PipingSystemType? t) => t?.SystemClassification switch
+        {
+            MEPSystemClassification.DomesticColdWater => "Água Fria",
+            MEPSystemClassification.DomesticHotWater => "Água Quente",
+            MEPSystemClassification.Sanitary => "Esgoto Sanitário",
+            MEPSystemClassification.Vent => "Ventilação",
+            _ => t?.Name ?? "Outro"
+        };
 
         private static ObstaculoCena Caixa(string categoria, RevitAutoRouter.WorldBox b) => new(categoria,
             b.MinX * PesParaMetros, b.MaxX * PesParaMetros, b.MinY * PesParaMetros, b.MaxY * PesParaMetros,

@@ -737,7 +737,9 @@ namespace BahrHidro.Revit
                 ? (sp.Name, sp.Origin.X, sp.Origin.Y, sp.Origin.Z, sp.OutwardDirXY.X, sp.OutwardDirXY.Y)
                 : null;
 
-            var cena = ExtratorCenaRevit.Extrair(contexto, pontos, pisoM, request.InitialDiameterMm, multiPiso ? null : origem, request.AvoidSteelFrameClashes, out var idParaPonto);
+            // redes de outros sistemas já presentes (ex.: água fria ao traçar a quente): o Core escalona cotas e afastamentos para não interceptá-las
+            var redesExistentes = multiPiso ? null : ExtratorCenaRevit.LerRedesExistentes(doc, systemTypeId, pisoM - 0.5, pisoM + 3.5);
+            var cena = ExtratorCenaRevit.Extrair(contexto, pontos, pisoM, request.InitialDiameterMm, multiPiso ? null : origem, request.AvoidSteelFrameClashes, out var idParaPonto, redesExistentes);
 
             const double SeparacaoAguaQuenteM = 0.05;   // prancha: AQ corre paralela à AF, ~3–5 cm acima, na mesma parede
             const double SeparacaoAguaQuenteLateralM = 0.05;
@@ -781,7 +783,7 @@ namespace BahrHidro.Revit
                     return sistemaVentilacao == ElementId.InvalidElementId ? null : sistemaVentilacao;
                 };
             }
-            else plano = GeradorTracadoAguaFria.Gerar(cena, opcoes);
+            else plano = CoordenadorSistemasParede.Gerar(cena, opcoes);
             foreach (var alerta in plano.Alertas) logs.Add("[Planejamento] " + alerta);
             if (plano.Segmentos.Count == 0)
             {

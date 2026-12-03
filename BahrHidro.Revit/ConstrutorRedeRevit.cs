@@ -47,11 +47,12 @@ namespace BahrHidro.Revit
                 var seg = plano.Segmentos[s];
                 double diametroFt = UnitUtils.ConvertToInternalUnits(seg.DiametroMm, UnitTypeId.Millimeters);
                 var lista = new List<Pipe>();
-                // comprimento mínimo de 0,15 m entre conexões: evita "Line is too short" quando o diâmetro aumenta depois
-                var pontos = PosProcessadorTracado.GarantirComprimentoMinimo(seg.Pontos);
+                // O Core já entrega pernas ≥ 0,15 m entre conexões (invariante do traçado). Aqui NADA é deslocado: mover pontos de um trecho
+                // desconectaria os tês e as caixas dos trechos vizinhos. Só se valida e se informa.
+                var pontos = seg.Pontos;
                 int curtas = ComprimentoMinimoTrecho.ViolacoesComPontaDeAparelho(pontos, seg.AparelhoId != null).Count;
                 if (curtas > 0)
-                    RelatorioOperacao.RegistrarAviso($"[Comprimento] '{seg.Rotulo}': {curtas} perna(s) < 0,15 m não puderam ser alongadas sem mover as pontas; o Revit pode recusar peças maiores nesses pontos.");
+                    RelatorioOperacao.RegistrarAviso($"[Comprimento] '{seg.Rotulo}': {curtas} perna(s) < 0,15 m ficaram abaixo do mínimo no traçado (espaço insuficiente); o Revit pode recusar peças maiores nesses pontos.");
                 for (int i = 1; i < pontos.Count; i++)
                 {
                     XYZ a = ParaXyz(pontos[i - 1]), b = ParaXyz(pontos[i]);

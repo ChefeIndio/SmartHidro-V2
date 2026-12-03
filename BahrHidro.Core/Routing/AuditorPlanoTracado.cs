@@ -25,7 +25,7 @@ namespace BahrHidro.Core.Routing
 
         private sealed record Ponta(SegmentoTracado S, int Indice, Ponto3 P, double Dx, double Dy, double Dz);
 
-        public static IReadOnlyList<FalhaPlano> Auditar(PlanoDeTracado plano, double trechoMinimoM = 0.10)
+        public static IReadOnlyList<FalhaPlano> Auditar(PlanoDeTracado plano, double trechoMinimoM = ComprimentoMinimoTrecho.MinimoM)
         {
             ArgumentNullException.ThrowIfNull(plano);
             var falhas = new List<FalhaPlano>();
@@ -120,7 +120,7 @@ namespace BahrHidro.Core.Routing
                 {
                     double l = Dist(s.Pontos[i - 1], s.Pontos[i]);
                     bool pontaAparelho = s.AparelhoId != null && i == 1;
-                    if (l < (pontaAparelho ? 0.05 : trechoMinimoM) - 1e-6)
+                    if (l < (pontaAparelho ? ComprimentoMinimoTrecho.MinimoPontaAparelhoM : trechoMinimoM) - 1e-6)
                         falhas.Add(new(TipoFalhaPlano.TrechoCurto, s.Pontos[i], $"'{s.Rotulo}': pedaço de {(l * 100).ToString("F1", Pt)} cm entre conexões."));
                 }
             return falhas;

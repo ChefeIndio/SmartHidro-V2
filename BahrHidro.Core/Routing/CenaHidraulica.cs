@@ -29,13 +29,18 @@ namespace BahrHidro.Core.Routing
     /// <summary>Origem do suprimento (reservatório, hidrômetro, aquecedor). Dir = saída horizontal do conector.</summary>
     public sealed record OrigemCena(string Nome, double X, double Y, double Z, double DirX, double DirY);
 
+    /// <remarks>
+    /// <c>RedesExistentes</c>: tubos de OUTROS sistemas já presentes no modelo (ex.: água fria ao traçar a quente), em metros. O gerador
+    /// escalona cotas e afastamentos para não interceptá-los (<see cref="CoordenadorSistemasParede"/>).
+    /// </remarks>
     public sealed record CenaHidraulica(
         IReadOnlyList<AparelhoCena> Aparelhos,
         IReadOnlyList<ParedeCena> Paredes,
         IReadOnlyList<ObstaculoCena> Obstaculos,
         double CotaPisoM,
         double? CotaForroM = null,
-        OrigemCena? Origem = null);
+        OrigemCena? Origem = null,
+        IReadOnlyList<SegmentoTracado>? RedesExistentes = null);
 
     /// <summary>Trecho a criar no modelo: polilinha 3D ortogonal (ou com 45° no esgoto), um diâmetro, um sistema.</summary>
     public sealed record SegmentoTracado(
