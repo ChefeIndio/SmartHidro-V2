@@ -179,7 +179,7 @@ namespace BahrHidro.Core.Routing
             if (paradas.Count > 0)
             {
                 var alvoC = paradas.OrderBy(q => Dist(caixa.X, caixa.Y, q.X, q.Y)).First();
-                var (cdx, cdy) = EixoDominante(alvoC.X - caixa.X, alvoC.Y - caixa.Y);
+                var (cdx, cdy) = EixoDominante(alvoC.X - caixa.X, alvoC.Y - caixa.Y, cena);
                 var piso0 = alvoC.Pisos[0];
                 var (ax, ay, ok) = GeradorTracadoAguaFria.AncorarNoTronco(cena with { Aparelhos = piso0.Outros, CotaPisoM = piso0.Cota }, ComPlanoFixo(op.Af, piso0.Ramal, 0.0), alvoC.X, alvoC.Y,
                     (x, y) => AceitaParada(x, y, caixa.X, caixa.Y, cdx, cdy, 0.30) && paradas.Where(o => !ReferenceEquals(o, alvoC)).All(o => Dist(o.X, o.Y, x, y) >= 0.30 - 1e-9)
@@ -222,7 +222,7 @@ namespace BahrHidro.Core.Routing
 
             // saída da caixa: registro geral antes da distribuição; sentido para a coluna mais próxima, sem passar sobre nenhuma coluna
             var alvo0 = paradas.OrderBy(q => Dist(caixa.X, caixa.Y, q.X, q.Y)).First();
-            var (dx, dy) = EixoDominante(alvo0.X - caixa.X, alvo0.Y - caixa.Y);
+            var (dx, dy) = EixoDominante(alvo0.X - caixa.X, alvo0.Y - caixa.Y, cena);
             double along0 = (alvo0.X - caixa.X) * dx + (alvo0.Y - caixa.Y) * dy;
             double saidaM = Math.Max(SaidaMinimaM, Math.Min(op.SaidaCaixaM, along0 - ComprimentoMinimoTrecho.MinimoM));
             bool CorredorLivre(double ex, double ey, double l) => paradas.All(q =>
@@ -240,7 +240,7 @@ namespace BahrHidro.Core.Routing
 
             // barrilete em árvore (saída da caixa → topos das colunas), na cota do barrilete
             var ids = paradas.Select((q, k) => ($"col{k}", q.X, q.Y)).ToList();
-            var barrilete = RoteadorBarrilete.Rotear(h0, ids, (c.X, c.Y));
+            var barrilete = RotearBarrileteNoQuadro(h0, ids, (c.X, c.Y), AnguloDoPredio(cena));
             int nTrecho = 0;
             foreach (var t in barrilete.Trechos)
                 segs.Add(new SegmentoTracado($"Barrilete - trecho {++nTrecho}", op.Af.Sistema, op.DiametroBarrileteMm, 0, t));
@@ -317,7 +317,7 @@ namespace BahrHidro.Core.Routing
                 zAtual = p.Ramal;
 
                 // ramal do pavimento, a partir do pé da coluna / tê de derivação
-                var (ex, ey) = EixoDominante(Media(p.Outros, a => a.X) - q.X, Media(p.Outros, a => a.Y) - q.Y);
+                var (ex, ey) = EixoDominante(Media(p.Outros, a => a.X) - q.X, Media(p.Outros, a => a.Y) - q.Y, cena);
                 var origem = new OrigemCena($"Coluna {p.Nome}", q.X, q.Y, p.Ramal, ex, ey);
                 var cenaPiso = cena with { Aparelhos = p.Outros, CotaPisoM = p.Cota, Origem = origem };
                 var plano = GeradorTracadoAguaFria.Gerar(cenaPiso, ComPlanoFixo(op.Af, p.Ramal, 0.0));
@@ -671,6 +671,41 @@ namespace BahrHidro.Core.Routing
 
         private static (double X, double Y) EixoDominante(double dx, double dy)
             => Math.Abs(dx) < 1e-6 && Math.Abs(dy) < 1e-6 ? (1.0, 0.0) : Math.Abs(dx) >= Math.Abs(dy) ? (Math.Sign(dx), 0.0) : (0.0, Math.Sign(dy));
+
+        /// <summary>Ângulo (rad) do quadro ortogonal do prédio, pelas paredes (peso = comprimento). 0 = prédio alinhado aos eixos globais.</summary>
+        internal static double AnguloDoPredio(CenaHidraulica cena)
+            => QuadroOrtogonal.EstimarAngulo((cena.Paredes ?? Array.Empty<ParedeCena>()).Select(w => (w.X2 - w.X1, w.Y2 - w.Y1, w.Comprimento)));
+
+        /// <summary>Eixo dominante NO QUADRO DO PRÉDIO (e não nos eixos globais): em prédio girado, a saída da caixa e o ramal do piso
+        /// saíam na diagonal em relação às paredes, o que o Revit recebe como tubo torto.</summary>
+        private static (double X, double Y) EixoDominante(double dx, double dy, CenaHidraulica cena)
+        {
+            double th = AnguloDoPredio(cena);
+            if (th == 0.0) return EixoDominante(dx, dy);
+            var l = QuadroOrtogonal.ParaLocal(dx, dy, th);
+            var (eu, ev) = EixoDominante(l.U, l.V);
+            var m = QuadroOrtogonal.ParaMundo(eu, ev, th);
+            return (Math.Round(m.X, 12), Math.Round(m.Y, 12));
+        }
+
+        /// <summary>Barrilete roteado no quadro do prédio (a grade de Hanan usa os eixos U/V que lhe damos).</summary>
+        private static BarrileteRoteado RotearBarrileteNoQuadro(Ponto3 raiz, List<(string Id, double X, double Y)> ids, (double, double) saidaDe, double th)
+        {
+            if (th == 0.0) return RoteadorBarrilete.Rotear(raiz, ids, saidaDe);
+            var r = QuadroOrtogonal.ParaLocal(raiz.X, raiz.Y, th);
+            var idsL = ids.Select(i => { var l = QuadroOrtogonal.ParaLocal(i.X, i.Y, th); return (i.Id, l.U, l.V); }).ToList();
+            var sd = QuadroOrtogonal.ParaLocal(saidaDe.Item1, saidaDe.Item2, th);
+            var res = RoteadorBarrilete.Rotear(new Ponto3(r.U, r.V, raiz.Z), idsL, (sd.U, sd.V));
+            Ponto3 Mundo(Ponto3 q)
+            {
+                var m = QuadroOrtogonal.ParaMundo(q.X, q.Y, th);
+                // pontos que são terminais (raiz, topos das colunas) voltam EXATAMENTE para onde estavam
+                if (Math.Abs(m.X - raiz.X) < 1e-6 && Math.Abs(m.Y - raiz.Y) < 1e-6) return new Ponto3(raiz.X, raiz.Y, q.Z);
+                foreach (var i in ids) if (Math.Abs(m.X - i.X) < 1e-6 && Math.Abs(m.Y - i.Y) < 1e-6) return new Ponto3(i.X, i.Y, q.Z);
+                return new Ponto3(m.X, m.Y, q.Z);
+            }
+            return new BarrileteRoteado(res.Trechos.Select(t => (IReadOnlyList<Ponto3>)t.Select(Mundo).ToList()).ToList(), res.Tes.Select(Mundo).ToList(), res.NaoLigadas);
+        }
 
         /// <summary>
         /// Trecho de barrilete entre duas paradas que sempre SAI da parada no mesmo sentido em que chegou: assim o tê da coluna

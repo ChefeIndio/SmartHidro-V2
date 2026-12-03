@@ -210,12 +210,7 @@ namespace BahrHidro.Revit
             if (activePoints.Count == 0)
                 throw new InvalidOperationException("Nenhum ponto selecionado na lista. Detecte os pontos (IFC/DWG) ou adicione pontos manualmente antes de traçar.");
 
-            var pipeTypeId = new ElementId(request.PipeTypeId); var systemTypeId = new ElementId(request.PipingSystemTypeId); if (doc.GetElement(pipeTypeId) is not PipeType ptChk || ptChk.Name.Equals("Default", StringComparison.OrdinalIgnoreCase) || !PipeRoutingProfileService.PipeTypeEstaPronto(ptChk)) { var stChk = doc.GetElement(systemTypeId) as PipingSystemType; string sisChk = (stChk?.SystemClassification == MEPSystemClassification.Sanitary || stChk?.SystemClassification == MEPSystemClassification.Vent) ? "Esgoto" : (stChk?.SystemClassification == MEPSystemClassification.DomesticHotWater ? "AguaQuente" : "AguaFria"); var ptAuto = PipeRoutingProfileService.ObterOuPrepararPipeType(doc, sisChk); if (ptAuto != null) { pipeTypeId = ptAuto.Id; logs.Add("[Smart Hidro] Tubo ajustado: " + ptAuto.Name); RelatorioOperacao.RegistrarAviso($"O tipo de tubo escolhido não tinha joelho/tê nas Preferências de Roteamento (ou era 'Default'): foi usado '{ptAuto.Name}'."); } }
-
-            if (doc.GetElement(pipeTypeId) is not PipeType)
-                throw new InvalidOperationException("Selecione um Tipo de Tubo válido do template.");
-            if (doc.GetElement(systemTypeId) is not PipingSystemType)
-                throw new InvalidOperationException("Selecione um Sistema de Tubulação válido do template.");
+            var (pipeTypeId, systemTypeId) = ResolucaoTemplateRevit.Resolver(doc, request.PipeTypeId, request.PipingSystemTypeId, ResolucaoTemplateRevit.Disciplina(request.DisciplineMode), logs);
 
             // ---------------------------------------------------------------------------------
             // Auditoria C5: o tronco e o registro eram posicionados a partir do nível escolhido
@@ -1142,12 +1137,7 @@ namespace BahrHidro.Revit
             if (activePoints.Count == 0)
                 throw new InvalidOperationException("Nenhum ponto selecionado na lista. Detecte os pontos (IFC/DWG) antes de traçar o esgoto.");
 
-            var pipeTypeId = new ElementId(request.PipeTypeId); var systemTypeId = new ElementId(request.PipingSystemTypeId); if (doc.GetElement(pipeTypeId) is not PipeType ptChk || ptChk.Name.Equals("Default", StringComparison.OrdinalIgnoreCase) || !PipeRoutingProfileService.PipeTypeEstaPronto(ptChk)) { var stChk = doc.GetElement(systemTypeId) as PipingSystemType; string sisChk = (stChk?.SystemClassification == MEPSystemClassification.Sanitary || stChk?.SystemClassification == MEPSystemClassification.Vent) ? "Esgoto" : (stChk?.SystemClassification == MEPSystemClassification.DomesticHotWater ? "AguaQuente" : "AguaFria"); var ptAuto = PipeRoutingProfileService.ObterOuPrepararPipeType(doc, sisChk); if (ptAuto != null) { pipeTypeId = ptAuto.Id; logs.Add("[Smart Hidro] Tubo ajustado: " + ptAuto.Name); RelatorioOperacao.RegistrarAviso($"O tipo de tubo escolhido não tinha joelho/tê nas Preferências de Roteamento (ou era 'Default'): foi usado '{ptAuto.Name}'."); } }
-
-            if (doc.GetElement(pipeTypeId) is not PipeType)
-                throw new InvalidOperationException("Selecione um Tipo de Tubo de Esgoto válido do template.");
-            if (doc.GetElement(systemTypeId) is not PipingSystemType)
-                throw new InvalidOperationException("Selecione um Sistema Sanitário válido do template.");
+            var (pipeTypeId, systemTypeId) = ResolucaoTemplateRevit.Resolver(doc, request.PipeTypeId, request.PipingSystemTypeId, ResolucaoTemplateRevit.Disciplina(request.DisciplineMode), logs);
 
             Level? baseLevel = request.LevelId.HasValue
                 ? doc.GetElement(new ElementId(request.LevelId.Value)) as Level
@@ -1643,12 +1633,7 @@ namespace BahrHidro.Revit
             if (activePoints.Count == 0)
                 throw new InvalidOperationException("Nenhum ponto selecionado. Detecte os aparelhos (IFC/DWG) antes de gerar a ventilação.");
 
-            var pipeTypeId = new ElementId(request.PipeTypeId); var systemTypeId = new ElementId(request.PipingSystemTypeId); if (doc.GetElement(pipeTypeId) is not PipeType ptChk || ptChk.Name.Equals("Default", StringComparison.OrdinalIgnoreCase) || !PipeRoutingProfileService.PipeTypeEstaPronto(ptChk)) { var stChk = doc.GetElement(systemTypeId) as PipingSystemType; string sisChk = (stChk?.SystemClassification == MEPSystemClassification.Sanitary || stChk?.SystemClassification == MEPSystemClassification.Vent) ? "Esgoto" : (stChk?.SystemClassification == MEPSystemClassification.DomesticHotWater ? "AguaQuente" : "AguaFria"); var ptAuto = PipeRoutingProfileService.ObterOuPrepararPipeType(doc, sisChk); if (ptAuto != null) { pipeTypeId = ptAuto.Id; logs.Add("[Smart Hidro] Tubo ajustado: " + ptAuto.Name); RelatorioOperacao.RegistrarAviso($"O tipo de tubo escolhido não tinha joelho/tê nas Preferências de Roteamento (ou era 'Default'): foi usado '{ptAuto.Name}'."); } }
-
-            if (doc.GetElement(pipeTypeId) is not PipeType)
-                throw new InvalidOperationException("Selecione um Tipo de Tubo válido do template.");
-            if (doc.GetElement(systemTypeId) is not PipingSystemType)
-                throw new InvalidOperationException("Selecione um Sistema de Ventilação/Sanitário válido do template.");
+            var (pipeTypeId, systemTypeId) = ResolucaoTemplateRevit.Resolver(doc, request.PipeTypeId, request.PipingSystemTypeId, ResolucaoTemplateRevit.Disciplina(request.DisciplineMode), logs);
 
             Level? baseLevel = request.LevelId.HasValue
                 ? doc.GetElement(new ElementId(request.LevelId.Value)) as Level
@@ -1736,12 +1721,7 @@ namespace BahrHidro.Revit
         private static RevitAutoRoutingResult ExecuteStormDrainageRouting(Document doc, RevitAutoRoutingRequest request)
         {
             var logs = new List<string>();
-            var pipeTypeId = new ElementId(request.PipeTypeId); var systemTypeId = new ElementId(request.PipingSystemTypeId); if (doc.GetElement(pipeTypeId) is not PipeType ptChk || ptChk.Name.Equals("Default", StringComparison.OrdinalIgnoreCase) || !PipeRoutingProfileService.PipeTypeEstaPronto(ptChk)) { var stChk = doc.GetElement(systemTypeId) as PipingSystemType; string sisChk = (stChk?.SystemClassification == MEPSystemClassification.Sanitary || stChk?.SystemClassification == MEPSystemClassification.Vent) ? "Esgoto" : (stChk?.SystemClassification == MEPSystemClassification.DomesticHotWater ? "AguaQuente" : "AguaFria"); var ptAuto = PipeRoutingProfileService.ObterOuPrepararPipeType(doc, sisChk); if (ptAuto != null) { pipeTypeId = ptAuto.Id; logs.Add("[Smart Hidro] Tubo ajustado: " + ptAuto.Name); RelatorioOperacao.RegistrarAviso($"O tipo de tubo escolhido não tinha joelho/tê nas Preferências de Roteamento (ou era 'Default'): foi usado '{ptAuto.Name}'."); } }
-
-            if (doc.GetElement(pipeTypeId) is not PipeType)
-                throw new InvalidOperationException("Selecione um Tipo de Tubo válido do template.");
-            if (doc.GetElement(systemTypeId) is not PipingSystemType)
-                throw new InvalidOperationException("Selecione um Sistema de Tubulação válido do template.");
+            var (pipeTypeId, systemTypeId) = ResolucaoTemplateRevit.Resolver(doc, request.PipeTypeId, request.PipingSystemTypeId, ResolucaoTemplateRevit.Disciplina(request.DisciplineMode), logs);
 
             Level? baseLevel = request.LevelId.HasValue
                 ? doc.GetElement(new ElementId(request.LevelId.Value)) as Level

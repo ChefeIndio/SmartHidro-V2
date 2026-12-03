@@ -42,7 +42,8 @@ namespace BahrHidro.Revit
             }
             catch
             {
-                return sysTypes.FirstOrDefault()?.Id ?? ElementId.InvalidElementId;
+                // nunca devolver um sistema de OUTRA classificação (tubos de água fria caindo em esgoto): quem chama trata o Invalid
+                return ElementId.InvalidElementId;
             }
         }
 

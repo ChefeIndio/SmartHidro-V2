@@ -39,7 +39,7 @@ namespace BahrHidro.Core.Classification
         private static readonly Regra[] Regras =
         {
             new(DisciplinaHidraulica.AguaQuente,
-                new[] { "quente", "hot", "aquec", "boiler", "recircul" },
+                new[] { "quente", "hot", "aquec", "boiler", "recircul", "calient" },
                 new[] { "aq", "caq", "dhw", "hw", "hwr" }),
 
             new(DisciplinaHidraulica.Ventilacao,
@@ -51,11 +51,11 @@ namespace BahrHidro.Core.Classification
                 new[] { "ap", "apl", "cp" }),
 
             new(DisciplinaHidraulica.Esgoto,
-                new[] { "esgoto", "sanit", "waste", "servida", "cloac", "soil" },
+                new[] { "esgoto", "sanit", "waste", "servida", "cloac", "soil", "desag", "sewer", "sewag" },
                 new[] { "es", "esg", "tq", "eg", "sw", "drain" }),
 
             new(DisciplinaHidraulica.AguaFria,
-                new[] { "fria", "cold", "potavel", "potable", "barrilete", "alimentador" },
+                new[] { "fria", "frio", "cold", "potavel", "potable", "barrilete", "alimentador" },
                 new[] { "af", "caf", "dcw", "cw" })
         };
 
