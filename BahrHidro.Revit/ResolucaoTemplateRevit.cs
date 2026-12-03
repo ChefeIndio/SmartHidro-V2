@@ -30,7 +30,7 @@ namespace BahrHidro.Revit
             MEPSystemClassification.DomesticHotWater => DisciplinaHidraulica.AguaQuente,
             MEPSystemClassification.Sanitary => DisciplinaHidraulica.Esgoto,
             MEPSystemClassification.Vent => DisciplinaHidraulica.Ventilacao,
-            MEPSystemClassification.StormDrainage => DisciplinaHidraulica.Pluvial,
+            MEPSystemClassification.Storm => DisciplinaHidraulica.Pluvial,
             _ => DisciplinaHidraulica.Indefinida
         };
 
@@ -38,7 +38,7 @@ namespace BahrHidro.Revit
         {
             DisciplinaHidraulica.AguaQuente => (MEPSystemClassification.DomesticHotWater, "Água Quente - Smart Hidro"),
             DisciplinaHidraulica.Esgoto => (MEPSystemClassification.Sanitary, "Esgoto Sanitário - Smart Hidro"),
-            DisciplinaHidraulica.Pluvial => (MEPSystemClassification.StormDrainage, "Águas Pluviais - Smart Hidro"),
+            DisciplinaHidraulica.Pluvial => (MEPSystemClassification.Storm, "Águas Pluviais - Smart Hidro"),
             DisciplinaHidraulica.Ventilacao => (MEPSystemClassification.Vent, "Ventilação Sanitária - Smart Hidro"),
             _ => (MEPSystemClassification.DomesticColdWater, "Água Fria - Smart Hidro")
         };

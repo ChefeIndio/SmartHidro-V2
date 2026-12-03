@@ -101,10 +101,14 @@ namespace BahrHidro.Core.Hydraulic.Pumping
             if (input.OccupantsCount < 1) throw new ArgumentOutOfRangeException(nameof(input), "Número de ocupantes deve ser ao menos 1.");
             if (!(input.DischargePipeLengthMeters > 0)) throw new ArgumentOutOfRangeException(nameof(input), "Comprimento da tubulação de recalque deve ser maior que zero.");
             if (!(input.SuctionPipeLengthMeters > 0)) throw new ArgumentOutOfRangeException(nameof(input), "Comprimento da tubulação de sucção deve ser maior que zero.");
+            if (!(input.AutonomyDays >= 1.0 && input.AutonomyDays <= 5.0)) throw new ArgumentOutOfRangeException(nameof(input), "Autonomia deve estar entre 1 e 5 dias.");
+            if (!(input.UpperReservoirSharePercent >= 0.0 && input.UpperReservoirSharePercent <= 100.0)) throw new ArgumentOutOfRangeException(nameof(input), "Parcela do reservatório superior deve estar entre 0 e 100 %.");
+            if (!(input.PumpOperatingHoursPerDay >= 0.5 && input.PumpOperatingHoursPerDay <= 16.0)) throw new ArgumentOutOfRangeException(nameof(input), "Horas de operação da bomba devem estar entre 0,5 e 16 h/dia.");
+            if (!(input.PumpEfficiencyPercent >= 35.0 && input.PumpEfficiencyPercent <= 85.0)) throw new ArgumentOutOfRangeException(nameof(input), "Rendimento da bomba deve estar entre 35 e 85 %.");
             int occupants = input.OccupantsCount;
-            double days = Math.Clamp(input.AutonomyDays, 1.0, 5.0);
+            double days = input.AutonomyDays;
             double rtiLiters = Math.Max(0.0, input.FireReserveLiters);
-            double upperPct = Math.Clamp(input.UpperReservoirSharePercent, 0.0, 100.0) / 100.0;
+            double upperPct = input.UpperReservoirSharePercent / 100.0;
             double lowerPct = 1.0 - upperPct;
 
             // 1. Consumo diário per capita conforme tipologia (ABNT NBR 5626)
@@ -132,7 +136,7 @@ namespace BahrHidro.Core.Hydraulic.Pumping
             int commUpper = SelectCommercialTank(reqUpper);
 
             // 2. Vazão de recalque (L/s e m³/h)
-            double opHours = Math.Clamp(input.PumpOperatingHoursPerDay, 0.5, 16.0);
+            double opHours = input.PumpOperatingHoursPerDay;
             double qLps = Math.Round(dailyLiters / (opHours * 3600.0), 3);
             double qM3h = Math.Round(qLps * 3.6, 2);
             double qM3s = qLps / 1000.0;
@@ -203,7 +207,7 @@ namespace BahrHidro.Core.Hydraulic.Pumping
             double npshDisp = Math.Round((pAtmMca - pVaporMca) + input.SuctionHeightMeters - dhSuc, 2);
 
             // 7. Potência do Conjunto Motobomba (CV)
-            double eff = Math.Clamp(input.PumpEfficiencyPercent, 35.0, 85.0) / 100.0;
+            double eff = input.PumpEfficiencyPercent / 100.0;
             double calcCv = Math.Round((1000.0 * qM3s * amt) / (75.0 * eff), 2);
             // Folga de potência do motor por faixa (critério usual da literatura — Macintyre):
             // até 2 CV +50%; 2–5 CV +30%; 5–10 CV +20%; 10–20 CV +15%; acima de 20 CV +10%.
