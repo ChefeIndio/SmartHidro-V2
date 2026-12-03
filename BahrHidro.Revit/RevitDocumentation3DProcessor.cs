@@ -151,93 +151,36 @@ namespace BahrHidro.Revit
                 string sheetCode = "";
                 if (createAbntSheet)
                 {
-                    FamilySymbol? titleBlock = new FilteredElementCollector(doc)
-                        .OfCategory(BuiltInCategory.OST_TitleBlocks)
-                        .OfClass(typeof(FamilySymbol))
-                        .Cast<FamilySymbol>()
-                        .OrderByDescending(tb => Normalize(tb.Name).Contains("a1") || Normalize(tb.Name).Contains("a0"))
-                        .FirstOrDefault();
-
+                    FamilySymbol? titleBlock = OrganizadorPranchaRevit.SelecionarCarimbo(doc);
                     ElementId tbId = titleBlock?.Id ?? ElementId.InvalidElementId;
                     ViewSheet sheet = ViewSheet.Create(doc, tbId);
                     sheetCode = MakeUniqueSheetNumber(doc, "HID-01");
                     sheet.SheetNumber = sheetCode;
                     sheet.Name = "INSTALAÇÕES HIDROSSANITÁRIAS — ISOMÉTRICOS 2D/3D E QUANTITATIVOS (ABNT)";
 
-                    double cursorX = UnitUtils.ConvertToInternalUnits(0.16, UnitTypeId.Meters);
-                    double stepX = UnitUtils.ConvertToInternalUnits(0.20, UnitTypeId.Meters);
-
-                    double row2DY = UnitUtils.ConvertToInternalUnits(0.46, UnitTypeId.Meters);
-                    double row3DY = createdIso2DViews.Count > 0
-                        ? UnitUtils.ConvertToInternalUnits(0.25, UnitTypeId.Meters)
-                        : UnitUtils.ConvertToInternalUnits(0.42, UnitTypeId.Meters);
-
-                    // Insere até 3 Isométricos 2D na faixa superior
-                    for (int i = 0; i < Math.Min(3, createdIso2DViews.Count); i++)
-                    {
-                        var v2d = createdIso2DViews[i];
-                        try
-                        {
-                            if (Viewport.CanAddViewToSheet(doc, sheet.Id, v2d.Id))
-                                Viewport.Create(doc, sheet.Id, v2d.Id, new XYZ(cursorX + i * stepX, row2DY, 0));
-                        }
-                        catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
-                    }
-
-                    // Insere até 3 Isométricos 3D na faixa inferior
-                    for (int i = 0; i < Math.Min(3, createdIso3DViews.Count); i++)
-                    {
-                        var v3d = createdIso3DViews[i];
-                        try
-                        {
-                            if (Viewport.CanAddViewToSheet(doc, sheet.Id, v3d.Id))
-                                Viewport.Create(doc, sheet.Id, v3d.Id, new XYZ(cursorX + i * stepX, row3DY, 0));
-                        }
-                        catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
-                    }
-
-                    // Insere Esquema Vertical de Prumadas caso já exista
+                    // Vistas: até 3 isométricos 2D, até 3 isométricos 3D e o esquema de prumadas, se existir.
+                    var vistasPrancha = new List<View>();
+                    vistasPrancha.AddRange(createdIso2DViews.Take(3));
+                    vistasPrancha.AddRange(createdIso3DViews.Take(3));
                     ViewDrafting? riserView = new FilteredElementCollector(doc)
                         .OfClass(typeof(ViewDrafting))
                         .Cast<ViewDrafting>()
                         .FirstOrDefault(v => v.Name.Contains("Esquema Vertical de Prumadas", StringComparison.OrdinalIgnoreCase));
+                    if (riserView != null) vistasPrancha.Add(riserView);
 
-                    if (riserView != null)
+                    // Posições, escalas e tabelas pelo layout testado (LayoutPrancha): sem sobreposição e fora da faixa do selo.
+                    var (excedentes, alertasLayout) = OrganizadorPranchaRevit.Organizar(doc, sheet, vistasPrancha, createdSchedules);
+                    foreach (var al in alertasLayout) RelatorioOperacao.RegistrarAviso("Prancha " + sheetCode + ": " + al);
+
+                    // Tabelas que não couberam vão para folhas seguintes (só tabelas), em vez de espremer as vistas.
+                    for (int extra = 0; excedentes.Count > 0 && extra < 5; extra++)
                     {
-                        try
-                        {
-                            if (Viewport.CanAddViewToSheet(doc, sheet.Id, riserView.Id))
-                                Viewport.Create(doc, sheet.Id, riserView.Id, new XYZ(cursorX, UnitUtils.ConvertToInternalUnits(0.11, UnitTypeId.Meters), 0));
-                        }
-                        catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
-                    }
-
-                    // Insere Tabelas Nativas na coluna direita da prancha
-                    if (createdSchedules.Count > 0)
-                    {
-                        double schedX = UnitUtils.ConvertToInternalUnits(0.68, UnitTypeId.Meters);
-                        double schedTopY = UnitUtils.ConvertToInternalUnits(0.54, UnitTypeId.Meters);
-                        double schedStepY = UnitUtils.ConvertToInternalUnits(0.16, UnitTypeId.Meters);
-
-                        BoundingBoxUV outline = sheet.Outline;
-                        if (outline != null && (outline.Max.U - outline.Min.U) > UnitUtils.ConvertToInternalUnits(0.50, UnitTypeId.Meters))
-                        {
-                            schedX = outline.Max.U - UnitUtils.ConvertToInternalUnits(0.24, UnitTypeId.Meters);
-                            schedTopY = outline.Max.V - UnitUtils.ConvertToInternalUnits(0.05, UnitTypeId.Meters);
-                        }
-
-                        for (int i = 0; i < createdSchedules.Count; i++)
-                        {
-                            try
-                            {
-                                ScheduleSheetInstance.Create(
-                                    doc,
-                                    sheet.Id,
-                                    createdSchedules[i].Id,
-                                    new XYZ(schedX, schedTopY - i * schedStepY, 0));
-                            }
-                            catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
-                        }
+                        ViewSheet folhaExtra = ViewSheet.Create(doc, tbId);
+                        folhaExtra.SheetNumber = MakeUniqueSheetNumber(doc, "HID-01");
+                        folhaExtra.Name = "INSTALAÇÕES HIDROSSANITÁRIAS — QUANTITATIVOS (CONTINUAÇÃO)";
+                        var (resto, _) = OrganizadorPranchaRevit.Organizar(doc, folhaExtra, new List<View>(), excedentes);
+                        if (resto.Count >= excedentes.Count) break;
+                        excedentes = resto;
                     }
 
                     activeTargetId = sheet.Id;

@@ -150,18 +150,8 @@ namespace BahrHidro.Revit
             if (targetViews.Count == 0)
                 throw new InvalidOperationException("Não foi possível localizar ou gerar vistas isométricas/elevações para inserir na prancha.");
 
-            // 2. Seleciona o carimbo (TitleBlock) do template (prioriza A1 / A0)
-            var titleBlocks = new FilteredElementCollector(doc)
-                .OfCategory(BuiltInCategory.OST_TitleBlocks)
-                .WhereElementIsElementType()
-                .Cast<FamilySymbol>()
-                .ToList();
-
-            FamilySymbol? chosenTitleBlock =
-                titleBlocks.FirstOrDefault(tb => tb.Name.Contains("A1", StringComparison.OrdinalIgnoreCase) || (tb.FamilyName?.Contains("A1", StringComparison.OrdinalIgnoreCase) ?? false)) ??
-                titleBlocks.FirstOrDefault(tb => tb.Name.Contains("A0", StringComparison.OrdinalIgnoreCase) || (tb.FamilyName?.Contains("A0", StringComparison.OrdinalIgnoreCase) ?? false)) ??
-                titleBlocks.FirstOrDefault();
-
+            // 2. Carimbo do template (A1, depois A0, depois o primeiro). O selo em si não é alterado.
+            FamilySymbol? chosenTitleBlock = OrganizadorPranchaRevit.SelecionarCarimbo(doc);
             ElementId titleBlockId = chosenTitleBlock?.Id ?? ElementId.InvalidElementId;
 
             var existingSheetNumbers = new HashSet<string>(
@@ -205,69 +195,28 @@ namespace BahrHidro.Revit
                     sheetsCreated++;
                     firstSheet ??= sheet;
 
-                    // Calcula área útil da folha (descontando margens e coluna direita do carimbo)
-                    BoundingBoxUV outline = sheet.Outline;
-                    double minU = outline != null && outline.Max.U > outline.Min.U ? outline.Min.U : 0.0;
-                    double maxU = outline != null && outline.Max.U > outline.Min.U ? outline.Max.U : 2.76; // ~841 mm (A1)
-                    double minV = outline != null && outline.Max.V > outline.Min.V ? outline.Min.V : 0.0;
-                    double maxV = outline != null && outline.Max.V > outline.Min.V ? outline.Max.V : 1.95; // ~594 mm (A1)
-
-                    double usableMinU = minU + 0.12;
-                    double usableMaxU = maxU - 0.55; // Reserva espaço do selo/carimbo à direita
-                    double usableMinV = minV + 0.12;
-                    double usableMaxV = maxV - 0.12;
-
-                    if (usableMaxU <= usableMinU)
-                    {
-                        usableMinU = minU + 0.05;
-                        usableMaxU = maxU - 0.05;
-                    }
-
-                    double midU = (usableMinU + usableMaxU) / 2.0;
-                    double midV = (usableMinV + usableMaxV) / 2.0;
-
-                    XYZ[] gridCenters =
-                    {
-                        new((usableMinU + midU) / 2.0, (midV + usableMaxV) / 2.0, 0), // Superior Esquerdo
-                        new((midU + usableMaxU) / 2.0, (midV + usableMaxV) / 2.0, 0), // Superior Direito
-                        new((usableMinU + midU) / 2.0, (usableMinV + midV) / 2.0, 0), // Inferior Esquerdo
-                        new((midU + usableMaxU) / 2.0, (usableMinV + midV) / 2.0, 0)  // Inferior Direito
-                    };
-
+                    // Posições, escalas e tabelas pelo layout testado (LayoutPrancha): grade sem sobreposição, fora da faixa do selo.
                     var batch = targetViews.Skip(sIdx * viewsPerSheet).Take(viewsPerSheet).ToList();
-                    for (int vIdx = 0; vIdx < batch.Count; vIdx++)
-                    {
-                        View view = batch[vIdx];
-                        if (!Viewport.CanAddViewToSheet(doc, sheet.Id, view.Id))
-                            continue;
+                    foreach (var v3 in batch.OfType<View3D>()) IsometricoExecutivoVisual.AplicarPerfil(v3);
 
+                    var tabelasDaFolha = new List<ViewSchedule>();
+                    if (sIdx == 0)
+                    {
                         try
                         {
-                            Viewport.Create(doc, sheet.Id, view.Id, gridCenters[vIdx]);
-                            viewportsPlaced++;
+                            tabelasDaFolha.Add(GetOrCreatePipeTakeoffSchedule(doc));
+                            tabelasDaFolha.Add(GetOrCreateFittingTakeoffSchedule(doc));
                         }
                         catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
                     }
-                }
 
-                // 3. Cria/Atualiza Tabelas Nativas de Quantitativo (Tubos e Conexões) e insere na primeira prancha
-                if (firstSheet != null)
-                {
-                    try
-                    {
-                        ViewSchedule pipeSchedule = GetOrCreatePipeTakeoffSchedule(doc);
-                        ViewSchedule fittingSchedule = GetOrCreateFittingTakeoffSchedule(doc);
+                    var (excedentes, alertasLayout) = OrganizadorPranchaRevit.Organizar(doc, sheet, batch, tabelasDaFolha);
+                    foreach (var al in alertasLayout) RelatorioOperacao.RegistrarAviso($"Prancha {finalNumber}: {al}");
+                    viewportsPlaced += batch.Count(vw => new FilteredElementCollector(doc, sheet.Id).OfClass(typeof(Viewport))
+                        .Cast<Viewport>().Any(vp => vp.ViewId == vw.Id));
 
-                        BoundingBoxUV outl = firstSheet.Outline;
-                        double maxU = outl != null && outl.Max.U > outl.Min.U ? outl.Max.U : 2.76;
-                        double maxV = outl != null && outl.Max.V > outl.Min.V ? outl.Max.V : 1.95;
-
-                        // Posiciona as tabelas na faixa direita da prancha (acima do carimbo)
-                        double schedX = Math.Max(0.2, maxU - 0.52);
-                        ScheduleSheetInstance.Create(doc, firstSheet.Id, pipeSchedule.Id, new XYZ(schedX, maxV - 0.12, 0));
-                        ScheduleSheetInstance.Create(doc, firstSheet.Id, fittingSchedule.Id, new XYZ(schedX, maxV - 0.72, 0));
-                    }
-                    catch (System.Exception exSh) { RelatorioOperacao.Registrar(exSh); }
+                    if (excedentes.Count > 0)
+                        RelatorioOperacao.RegistrarAviso($"Prancha {finalNumber}: {excedentes.Count} tabela(s) não couberam sem espremer as vistas; inseri-las em outra folha.");
                 }
 
                 tx.ConfirmarOuFalhar();
