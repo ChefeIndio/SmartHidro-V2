@@ -318,6 +318,7 @@ namespace BahrHidro.Revit
                 var doc = uidoc.Document;
                 int novas = 0, jaExistiam = 0;
                 var falhas = new List<string>();
+                var indicadas = new HashSet<long>();   // famílias que o usuário apontou agora: são as que o traçado deve usar
                 using var tx = SmartHidroTransacoes.Criar(doc, "Smart Hidro - Carregar famílias");
                 tx.Start();
                 foreach (var caminho in caminhosRfa)
@@ -326,7 +327,11 @@ namespace BahrHidro.Revit
                     {
                         if (!System.IO.File.Exists(caminho) || !caminho.EndsWith(".rfa", StringComparison.OrdinalIgnoreCase))
                         { falhas.Add($"{System.IO.Path.GetFileName(caminho)}: não é um arquivo .rfa existente"); continue; }
-                        if (doc.LoadFamily(caminho, new OpcoesCarregarFamilia(), out Family _)) novas++; else jaExistiam++;
+                        bool carregou = doc.LoadFamily(caminho, new OpcoesCarregarFamilia(), out Family famCarregada);
+                        if (carregou) novas++; else jaExistiam++;
+                        famCarregada ??= new FilteredElementCollector(doc).OfClass(typeof(Family)).Cast<Family>()
+                            .FirstOrDefault(f => string.Equals(f.Name, System.IO.Path.GetFileNameWithoutExtension(caminho), StringComparison.OrdinalIgnoreCase));
+                        if (famCarregada != null) indicadas.Add(famCarregada.Id.Value);
                     }
                     catch (System.Exception ex)
                     {
@@ -334,8 +339,16 @@ namespace BahrHidro.Revit
                         falhas.Add($"{System.IO.Path.GetFileName(caminho)}: {ex.Message}");
                     }
                 }
+                // famílias .rfa só trazem PEÇAS: cria/vincula um tipo de tubo que as use (senão a lista continua só com "Default")
+                string preparo = "";
+                if (indicadas.Count > 0)
+                {
+                    try { preparo = PipeRoutingProfileService.PrepararAposCarga(doc, indicadas); }
+                    catch (System.Exception ex) { RelatorioOperacao.Registrar(ex, "Preparar tipo de tubo após carregar famílias"); preparo = "Não foi possível preparar o tipo de tubo: " + ex.Message; }
+                }
                 tx.ConfirmarOuFalhar();
                 var texto = $"Famílias carregadas: {novas}. Já existiam no projeto: {jaExistiam}.";
+                if (preparo.Length > 0) texto += "\n" + preparo;
                 if (falhas.Count > 0) texto += $"\nNão carregadas ({falhas.Count}):\n• " + string.Join("\n• ", falhas);
                 return texto;
             });

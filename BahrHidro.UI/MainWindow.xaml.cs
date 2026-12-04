@@ -429,6 +429,21 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
             OfficeProfileManager.Save(perfil);
         }
 
+        private async Task AtualizarTiposTuboAposCargaAsync(HashSet<long>? idsAntes = null)
+        {
+            if (_revitBridge == null) return;
+            try
+            {
+                var opts = await _revitBridge.GetRoutingTemplateOptions();
+                var atual = (TracadoPipeTypeComboBox.SelectedItem as RevitLookupItem)?.Name;
+                TracadoPipeTypeComboBox.ItemsSource = opts.PipeTypes;
+                var smart = idsAntes == null ? null : opts.PipeTypes.FirstOrDefault(p => !idsAntes.Contains(p.Id));   // o tipo criado agora, com o nome da família
+                if (atual == null || atual.Equals("Default", StringComparison.OrdinalIgnoreCase)) TracadoPipeTypeComboBox.SelectedItem = smart ?? opts.PipeTypes.FirstOrDefault(p => !p.Name.Equals("Default", StringComparison.OrdinalIgnoreCase));
+                else TracadoPipeTypeComboBox.SelectedItem = opts.PipeTypes.FirstOrDefault(p => p.Name == atual);
+            }
+            catch (Exception ex) { System.Diagnostics.Trace.TraceWarning("Atualizar tipos de tubo: " + ex.Message); }
+        }
+
         private async void TracadoPipeTypeComboBox_DropDownOpened(object? sender, EventArgs e)
         {
             // recarrega ao abrir: tubos carregados no Revit depois da primeira leitura passam a aparecer
@@ -2217,7 +2232,9 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
             if (dlg.ShowDialog(this) != true || dlg.FileNames.Length == 0) return;
             try
             {
+                var idsAntes = (TracadoPipeTypeComboBox.ItemsSource as IEnumerable<RevitLookupItem>)?.Select(p => p.Id).ToHashSet() ?? new HashSet<long>();
                 var resumo = await _revitBridge.CarregarFamiliasNoProjeto(dlg.FileNames);
+                await AtualizarTiposTuboAposCargaAsync(idsAntes);   // o tipo de tubo criado passa a aparecer na lista e é selecionado se estava em 'Default'
                 MessageBox.Show(resumo, "Smart Hidro - Carregar famílias", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)

@@ -29,7 +29,7 @@ namespace BahrHidro.Revit
             }
 
             return new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_PipeFitting).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>()
-                .Where(s => PipeRoutingProfileService.EhCompativelComGrupo(s, RoutingPreferenceRuleGroupType.Elbows))
+                .Where(s => PipeRoutingProfileService.EhCompativelComGrupo(s, RoutingPreferenceRuleGroupType.Elbows) && !BahrHidro.Core.Routing.PlanejadorTipoTubo.Bloqueada(s.FamilyName, s.Name))
                 .Select(s => new RevitJoelhoInfo(s.Id.Value, s.FamilyName, s.Name, AnguloDoNome($"{s.FamilyName} {s.Name}"),
                     usados.TryGetValue(s.Id.Value, out var u) ? u.Distinct().ToList() : new List<string>()))
                 .OrderBy(j => j.Familia, StringComparer.CurrentCultureIgnoreCase).ThenBy(j => j.Tipo, StringComparer.CurrentCultureIgnoreCase)
@@ -42,6 +42,8 @@ namespace BahrHidro.Revit
             if (doc.GetElement(new ElementId(pipeTypeId)) is not PipeType pt) throw new InvalidOperationException("Selecione um tipo de tubo válido.");
             if (doc.GetElement(new ElementId(symbolId)) is not FamilySymbol fs || !PipeRoutingProfileService.EhCompativelComGrupo(fs, RoutingPreferenceRuleGroupType.Elbows))
                 throw new InvalidOperationException("Selecione um joelho válido da lista.");
+            if (BahrHidro.Core.Routing.PlanejadorTipoTubo.Bloqueada(fs.FamilyName, fs.Name)) throw new InvalidOperationException($"A família '{fs.FamilyName}' está marcada como \"não usar\" e não entra nas Preferências de Roteamento.");
+            if (!BahrHidro.Core.Routing.PlanejadorTipoTubo.LinhasCompativeis(pt.Name, fs.FamilyName + " " + fs.Name)) throw new InvalidOperationException($"O joelho '{fs.FamilyName} : {fs.Name}' é de outra linha (Soldável/Roscável) que o tipo de tubo '{pt.Name}'; não é possível misturar.");
             var rpm = pt.RoutingPreferenceManager ?? throw new InvalidOperationException("Este tipo de tubo não tem Preferências de Roteamento.");
 
             using var tx = SmartHidroTransacoes.Criar(doc, "Smart Hidro - Catalogar Joelho");

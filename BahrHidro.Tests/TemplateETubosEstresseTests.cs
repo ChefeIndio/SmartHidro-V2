@@ -77,15 +77,18 @@ public class TemplateETubosEstresseTests
     }
 
     [Fact]
-    public void Tubo_Default_Ou_Sem_Joelho_E_Substituido_Por_Pronto()
+    public void Tubo_Default_Ou_Ausente_E_Substituido_Por_Pronto_Mas_Escolha_Explicita_Nao()
     {
         var tubos = new[] { T(1, "Default"), T(2, "PVC Soldável", false), T(3, "PVC Soldável - AF") };
-        foreach (long pedido in new long[] { 1, 2, 99 })
+        foreach (long pedido in new long[] { 1, 99 })
         {
             var r = ResolvedorTemplate.Resolver(DisciplinaHidraulica.AguaFria, pedido, null, tubos, new[] { S(1, "Água Fria", DisciplinaHidraulica.AguaFria) });
             Assert.Equal(3, r.TipoTuboId);
             Assert.NotEmpty(r.Avisos);
         }
+        // tipo escolhido pelo usuário, mesmo sem joelho/tê: é o usado (e preparado), nunca trocado
+        var e = ResolvedorTemplate.Resolver(DisciplinaHidraulica.AguaFria, 2, null, tubos, new[] { S(1, "Água Fria", DisciplinaHidraulica.AguaFria) });
+        Assert.Equal(2, e.TipoTuboId); Assert.True(e.PrepararTipoTubo); Assert.False(e.DuplicarBase);
     }
 
     [Fact]
@@ -95,15 +98,17 @@ public class TemplateETubosEstresseTests
         var r = ResolvedorTemplate.Resolver(DisciplinaHidraulica.AguaFria, null, null, tubos, null);
         Assert.True(r.Ok); Assert.True(r.PrepararTipoTubo); Assert.Equal(3, r.TipoTuboId);
         var r2 = ResolvedorTemplate.Resolver(DisciplinaHidraulica.AguaFria, 2, null, tubos, null);
-        Assert.True(r2.PrepararTipoTubo); Assert.Equal(2, r2.TipoTuboId);   // respeita o pedido do usuário quando nada está pronto
+        Assert.True(r2.PrepararTipoTubo); Assert.Equal(2, r2.TipoTuboId);   // respeita o pedido do usuário
     }
 
     [Fact]
-    public void Tubo_De_Esgoto_Nao_E_Escolhido_Para_Agua_Fria_E_Vice_Versa()
+    public void Tubo_De_Outra_Disciplina_So_E_Trocado_Quando_Nao_Foi_Escolhido_Pelo_Usuario()
     {
         var tubos = new[] { T(1, "Esgoto Série Normal"), T(2, "PVC Soldável Água Fria") };
-        Assert.Equal(2, ResolvedorTemplate.Resolver(DisciplinaHidraulica.AguaFria, 1, null, tubos, null).TipoTuboId);
-        Assert.Equal(1, ResolvedorTemplate.Resolver(DisciplinaHidraulica.Esgoto, 2, null, tubos, null).TipoTuboId);
+        Assert.Equal(2, ResolvedorTemplate.Resolver(DisciplinaHidraulica.AguaFria, null, null, tubos, null).TipoTuboId);   // sem escolha: o da disciplina
+        var r = ResolvedorTemplate.Resolver(DisciplinaHidraulica.AguaFria, 1, null, tubos, null);                           // escolhido: respeitado, com aviso
+        Assert.Equal(1, r.TipoTuboId); Assert.NotEmpty(r.Avisos);
+        Assert.Equal(1, ResolvedorTemplate.Resolver(DisciplinaHidraulica.Esgoto, null, null, tubos, null).TipoTuboId);
     }
 
     [Fact]
@@ -237,7 +242,7 @@ public class TemplateETubosEstresseTests
 
     public static IEnumerable<object[]> CenasUmPiso()
     {
-        foreach (var ang in new double[] { 0, 90, 30, 45, 137.5, -20 })
+        foreach (var ang in new double[] { 0, 45, 90, 180, 270, 30, 137.5, -20 })
             foreach (var n in new[] { 1, 2, 3, 5, 6 })
                 foreach (var lado in new[] { 1, -1 })
                     yield return new object[] { ang, n, lado };
@@ -260,7 +265,7 @@ public class TemplateETubosEstresseTests
 
     public static IEnumerable<object[]> CenasMultiPiso()
     {
-        foreach (var ang in new double[] { 0, 90, 33 })
+        foreach (var ang in new double[] { 0, 45, 90, 180, 270, 33 })
             foreach (var pisos in new[] { 1, 2, 3 })
                 foreach (var caixa in new[] { true, false })
                     foreach (var lado in new[] { 1, -1 })

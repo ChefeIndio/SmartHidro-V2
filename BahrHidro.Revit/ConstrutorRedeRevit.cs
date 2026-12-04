@@ -38,14 +38,6 @@ namespace BahrHidro.Revit
         {
             PipeFittingAutoConnector.EnsureElbowRoutingPreference(doc, pipeTypeId);
 
-            // Pipe.Create liga exatamente os dois pontos dados: erro de 2–3 mm numa perna "reta" gera tubo torto. Normaliza antes.
-            var norm = OrtogonalizadorPlano.Normalizar(plano);
-            plano = norm.Plano;
-            if (norm.PontosAjustados > 0)
-                RelatorioOperacao.RegistrarAviso($"[Ortogonalidade] {norm.PontosAjustados} coordenada(s) alinhada(s) aos eixos (diferenças de até 5 mm).");
-            foreach (var t in norm.Tortas.Where(t => t.Tipo != TipoPernaTorta.Degenerada).Take(10))
-                RelatorioOperacao.RegistrarAviso($"[Ortogonalidade] '{t.Rotulo}' perna {t.Indice + 1}: {t.Tipo} (dx={t.DxM:F3}; dy={t.DyM:F3}; dz={t.DzM:F3} m). O tubo sairá inclinado.");
-
             var todos = new List<Pipe>();
             var porSegmento = new Dictionary<int, List<Pipe>>();
             double comprimento = 0;

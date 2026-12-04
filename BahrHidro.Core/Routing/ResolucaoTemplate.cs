@@ -11,7 +11,7 @@ namespace BahrHidro.Core.Routing
     /// <param name="TipoTuboId">Tipo de tubo a usar; null = o template não tem nenhum (ver <c>Erro</c>).</param>
     /// <param name="SistemaId">Sistema a usar; null = nenhum compatível: criar um (<c>CriarSistema</c>).</param>
     /// <param name="PrepararTipoTubo">O tipo escolhido ainda não tem joelho/tê: o Revit deve configurar as Preferências de Roteamento.</param>
-    public sealed record ResolucaoTemplate(long? TipoTuboId, long? SistemaId, bool CriarSistema, bool PrepararTipoTubo, IReadOnlyList<string> Avisos, string? Erro)
+    public sealed record ResolucaoTemplate(long? TipoTuboId, long? SistemaId, bool CriarSistema, bool PrepararTipoTubo, IReadOnlyList<string> Avisos, string? Erro, bool DuplicarBase = false)
     {
         public bool Ok => Erro == null && TipoTuboId != null;
     }
@@ -65,9 +65,15 @@ namespace BahrHidro.Core.Routing
                     "O template não tem nenhum Tipo de Tubo (PipeType). Carregue um template hidrossanitário ou importe um tipo de tubo (ex.: PVC Soldável) e tente de novo.");
 
             var pedidoT = tuboPedidoId == null ? null : tubosL.FirstOrDefault(t => t.Id == tuboPedidoId);
-            long tuboId; bool preparar = false;
-            if (pedidoT != null && !EhDefault(pedidoT.Nome) && pedidoT.PronoParaRotear && !EhDeOutraDisciplina(pedidoT.Nome, alvo))
-                tuboId = pedidoT.Id;
+            long tuboId; bool preparar = false, duplicar = false;
+            if (pedidoT != null && !EhDefault(pedidoT.Nome))
+            {
+                // O usuário indicou este tipo de tubo (e as famílias dele): é usado, sempre. Sem peça pronta → o Revit configura ESTE tipo;
+                // nome que lembra outra disciplina só gera aviso. Substituir a escolha explícita por outro tipo era o que ignorava a família dele.
+                tuboId = pedidoT.Id; preparar = !pedidoT.PronoParaRotear;
+                if (EhDeOutraDisciplina(pedidoT.Nome, alvo)) avisos.Add($"O tipo '{pedidoT.Nome}' lembra outra disciplina que não {NomeDisciplina(alvo)}; mantido porque foi escolhido por você.");
+                if (preparar) avisos.Add($"O tipo '{pedidoT.Nome}' ainda não tem joelho/tê nas Preferências de Roteamento: serão vinculados.");
+            }
             else
             {
                 var prontos = tubosL.Where(t => t.PronoParaRotear && !EhDefault(t.Nome)).ToList();
@@ -75,19 +81,20 @@ namespace BahrHidro.Core.Routing
                 if (escolhido != null)
                 {
                     tuboId = escolhido.Id;
-                    if (pedidoT == null) avisos.Add($"Tipo de tubo não selecionado/ausente: usado '{escolhido.Nome}'.");
-                    else if (EhDeOutraDisciplina(pedidoT.Nome, alvo)) avisos.Add($"O tipo '{pedidoT.Nome}' não é de {NomeDisciplina(alvo)}: usado '{escolhido.Nome}'.");
-                    else avisos.Add($"O tipo '{pedidoT.Nome}' não tem joelho/tê nas Preferências de Roteamento (ou é 'Default'): usado '{escolhido.Nome}'.");
+                    avisos.Add(pedidoT == null ? $"Tipo de tubo não selecionado/ausente: usado '{escolhido.Nome}'." : $"O tipo 'Default' não serve para traçar: usado '{escolhido.Nome}'.");
                 }
                 else
                 {
-                    // nenhum tipo pronto: configura as Preferências de Roteamento do escolhido pelo usuário, ou do mais adequado
-                    var base_ = pedidoT ?? Melhor(tubosL.Where(t => !EhDefault(t.Nome)).ToList(), alvo) ?? tubosL.OrderBy(t => t.Id).First();
+                    // nenhum tipo pronto: configura o tipo do template que o usuário trouxe (nunca cria um tipo genérico a partir do "Default")
+                    var base_ = Melhor(tubosL.Where(t => !EhDefault(t.Nome)).ToList(), alvo) ?? tubosL.Where(t => !EhDefault(t.Nome)).OrderBy(t => t.Id).FirstOrDefault();
+                    if (base_ == null)
+                        return new ResolucaoTemplate(null, sistemaId, criar, false, avisos,
+                            "O template só tem o tipo de tubo 'Default'. Carregue a família do fabricante (botão 'Carregar famílias (.rfa)…') e selecione o tipo de tubo dela; o Smart Hidro não cria tipo genérico nem copia peças para o 'Default'.");
                     tuboId = base_.Id; preparar = true;
-                    avisos.Add($"Nenhum tipo de tubo do template tem joelho/tê prontos: as Preferências de Roteamento de '{base_.Nome}' serão configuradas.");
+                    avisos.Add($"Nenhum tipo de tubo do template tem joelho/tê prontos: serão vinculados os de '{base_.Nome}'.");
                 }
             }
-            return new ResolucaoTemplate(tuboId, sistemaId, criar, preparar, avisos, null);
+            return new ResolucaoTemplate(tuboId, sistemaId, criar, preparar, avisos, null, duplicar);
         }
 
         // ---------------------------------------------------------------- regras de nome
@@ -114,8 +121,8 @@ namespace BahrHidro.Core.Routing
         {
             if (tubos.Count == 0) return null;
             // 1º: nome indica a disciplina pedida; 2º: nome sem pista de disciplina (genérico); nunca o de outra disciplina
-            return tubos.Where(t => ClasseDoNome(t.Nome) == alvo).OrderBy(t => t.Id).FirstOrDefault()
-                ?? tubos.Where(t => ClasseDoNome(t.Nome) == DisciplinaHidraulica.Indefinida && !TokensOutraDisciplina(t.Nome, alvo)).OrderBy(t => t.Id).FirstOrDefault();
+            return tubos.Where(t => ClasseDoNome(t.Nome) == alvo).OrderBy(t => TemSmartHidro(t.Nome) ? 0 : 1).ThenBy(t => t.Id).FirstOrDefault()
+                ?? tubos.Where(t => ClasseDoNome(t.Nome) == DisciplinaHidraulica.Indefinida && !TokensOutraDisciplina(t.Nome, alvo)).OrderBy(t => TemSmartHidro(t.Nome) ? 0 : 1).ThenBy(t => t.Id).FirstOrDefault();
         }
 
         private static DisciplinaHidraulica ClasseDoNome(string? nome)

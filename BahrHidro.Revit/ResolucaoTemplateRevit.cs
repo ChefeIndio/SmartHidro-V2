@@ -43,7 +43,7 @@ namespace BahrHidro.Revit
             _ => (MEPSystemClassification.DomesticColdWater, "Água Fria - Smart Hidro")
         };
 
-        public static (ElementId PipeTypeId, ElementId SystemTypeId) Resolver(Document doc, long pipeTypeId, long systemTypeId, DisciplinaHidraulica disciplina, List<string> logs)
+        public static (ElementId PipeTypeId, ElementId SystemTypeId) Resolver(Document doc, long pipeTypeId, long systemTypeId, DisciplinaHidraulica disciplina, List<string> logs, double diametroMm = 0)
         {
             var tubos = new FilteredElementCollector(doc).OfClass(typeof(PipeType)).Cast<PipeType>()
                 .Select(t => new TipoTuboTemplate(t.Id.Value, t.Name, SeguroPronto(t))).ToList();
@@ -67,12 +67,19 @@ namespace BahrHidro.Revit
             }
 
             var tuboId = new ElementId(r.TipoTuboId!.Value);
-            if (r.PrepararTipoTubo && doc.GetElement(tuboId) is PipeType pt)
+            // Valida (com a sonda do Revit) que joelho e tê entram neste diâmetro; duplica o Default e vincula peças quando preciso.
+            if (diametroMm > 0 && doc.GetElement(tuboId) is PipeType pt)
             {
-                PipeRoutingProfileService.ConfigurarPreferenciasComSeguranca(doc, pt);
-                if (!SeguroPronto(pt))
-                    RelatorioOperacao.RegistrarAviso($"O tipo de tubo '{pt.Name}' continua sem joelho/tê nas Preferências de Roteamento; as conexões podem sair sem peças.");
+                var prep = PipeRoutingProfileService.GarantirConexoes(doc, pt, r.DuplicarBase, sistemaId, diametroMm, logs);
+                if (!prep.Ok) throw new InvalidOperationException(prep.Mensagem);
+                if (prep.Tipo != null && prep.Tipo.Id != tuboId)
+                {
+                    tuboId = prep.Tipo.Id;
+                    RelatorioOperacao.RegistrarAviso($"Foi criado e usado o tipo de tubo '{prep.Tipo.Name}' (joelho e tê validados em Ø {diametroMm:F0} mm).");
+                }
             }
+            else if (r.PrepararTipoTubo && doc.GetElement(tuboId) is PipeType pt2)
+                PipeRoutingProfileService.ConfigurarPreferenciasComSeguranca(doc, pt2);
             return (tuboId, sistemaId);
         }
 

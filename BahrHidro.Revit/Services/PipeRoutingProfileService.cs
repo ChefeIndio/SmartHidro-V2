@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text.Json;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Plumbing;
+using BahrHidro.Core.Routing;
 
 namespace BahrHidro.Revit
 {
@@ -255,6 +256,210 @@ namespace BahrHidro.Revit
             }
         }
 
+        // ------------------------------------------------------------------------------------------------------------------
+        // Tipo de tubo utilizável para um diâmetro: duplica o "Default", vincula joelho/tê JÁ TESTADOS e valida com a sonda.
+        // Carregar um .rfa só traz peças (FamilySymbol); o PipeType e a regra de roteamento que aponta para a peça são do tipo de tubo.
+        // ------------------------------------------------------------------------------------------------------------------
+        public sealed class ResultadoPreparoTipo
+        {
+            public PipeType Tipo;
+            public bool Ok, JoelhoOk, TeOk, CriouTipo;
+            public string Detalhe = "";
+            public string Mensagem = "";
+        }
+
+        public static List<ConexaoTemplate> ListarConexoes(Document doc)
+        {
+            var r = new List<ConexaoTemplate>();
+            foreach (FamilySymbol s in new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_PipeFitting).OfClass(typeof(FamilySymbol)))
+            {
+                if (PlanejadorTipoTubo.Bloqueada(s.FamilyName, s.Name)) continue;   // ex.: ZNãoUsar
+                var classe = ClasseConexao.Desconhecida;
+                var p = s.Family?.get_Parameter(BuiltInParameter.FAMILY_CONTENT_PART_TYPE);
+                if (p != null && p.HasValue)
+                {
+                    var pt = (PartType)p.AsInteger();
+                    classe = pt == PartType.Elbow ? ClasseConexao.Joelho : (pt == PartType.Tee || pt == PartType.Wye) ? ClasseConexao.Te
+                        : pt == PartType.Transition ? ClasseConexao.Reducao : pt == PartType.Union ? ClasseConexao.Uniao : pt == PartType.Cap ? ClasseConexao.Tampao : ClasseConexao.Desconhecida;
+                }
+                r.Add(new ConexaoTemplate(s.Id.Value, s.FamilyName, s.Name, classe, s.Family?.Id.Value ?? 0));
+            }
+            return r;
+        }
+
+        private static (bool Joelho, bool Te) Resultado(string detalhe)
+            => (string.IsNullOrEmpty(detalhe) || detalhe.IndexOf("Joelho:", StringComparison.Ordinal) < 0,
+                string.IsNullOrEmpty(detalhe) || detalhe.IndexOf("Tê:", StringComparison.Ordinal) < 0);
+
+        /// <summary>Nomes das famílias (do grupo) que as regras de roteamento do tipo de tubo já usam: é a família que o usuário vinculou.</summary>
+        private static List<string> FamiliasDasRegras(Document doc, RoutingPreferenceManager rpm, RoutingPreferenceRuleGroupType grupo)
+        {
+            var r = new List<string>();
+            int n = rpm.GetNumberOfRules(grupo);
+            for (int i = 0; i < n; i++)
+                if (rpm.GetRule(grupo, i)?.MEPPartId is ElementId id && id != ElementId.InvalidElementId && doc.GetElement(id) is FamilySymbol fs) r.Add($"{fs.FamilyName} : {fs.Name}");
+            return r;
+        }
+
+        /// <summary>
+        /// Garante joelho e tê inseríveis em <paramref name="diametroMm"/>, SEM trocar a família que o usuário indicou:
+        /// • tipo escolhido pelo usuário com regra própria no grupo: é mantido; se a peça não serve no diâmetro, a mensagem diz qual família e qual Ø;
+        /// • grupo sem regra (ou tipo recém-criado): vincula a primeira família candidata que a sonda aceita, as indicadas primeiro;
+        /// • <paramref name="familiasIndicadas"/> + <paramref name="forcarIndicadas"/>: as famílias que o usuário acabou de carregar passam a ser a regra nº 1.
+        /// <paramref name="duplicarBase"/> cria um tipo novo a partir de <paramref name="tipo"/> (o "Default" nunca é alterado).
+        /// </summary>
+        public static ResultadoPreparoTipo GarantirConexoes(Document doc, PipeType tipo, bool duplicarBase, ElementId systemTypeId, double diametroMm, List<string> logs = null,
+            IReadOnlySet<long> familiasIndicadas = null, bool forcarIndicadas = false)
+        {
+            var res = new ResultadoPreparoTipo { Tipo = tipo };
+            var nivel = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().OrderBy(l => l.Elevation).FirstOrDefault();
+            if (nivel == null) { res.Mensagem = "O projeto não tem nenhum nível; crie um nível antes de traçar."; return res; }
+            if (systemTypeId == null || systemTypeId == ElementId.InvalidElementId || doc.GetElement(systemTypeId) == null)
+            { res.Mensagem = "Não há sistema de tubulação para testar as conexões."; return res; }
+            double dnFt = UnitUtils.ConvertToInternalUnits(diametroMm > 0 ? diametroMm : 25.0, UnitTypeId.Millimeters);
+            var conexoes = ListarConexoes(doc);
+            string mensagemFamilia = null;
+
+            ExecutarEmTransacao(doc, "Smart Hidro - Preparar tipo de tubo", () =>
+            {
+                PipeType alvo = tipo;
+                if (duplicarBase)
+                {
+                    // o tipo leva o nome REAL da família do usuário; sem família indicada não se cria tipo (nada de "Tubo SmartHidro")
+                    var nomesFam = conexoes.Where(c => c.FamiliaId != 0 && familiasIndicadas != null && familiasIndicadas.Contains(c.FamiliaId)
+                        && PlanejadorTipoTubo.ClasseEfetiva(c) is ClasseConexao.Joelho or ClasseConexao.Te).Select(c => c.Familia);
+                    string nomeBase = PlanejadorTipoTubo.NomeTipoDaFamilia(nomesFam);
+                    if (nomeBase == null)
+                    {
+                        mensagemFamilia = "Nenhuma família de joelho/tê foi reconhecida. Carregue a família do fabricante (Conexões de Tubulação) pelo botão 'Carregar famílias (.rfa)…'; o Smart Hidro não cria tipo de tubo genérico nem usa o 'Default'.";
+                        return;
+                    }
+                    string nome = PlanejadorTipoTubo.NomeUnico(nomeBase, new FilteredElementCollector(doc).OfClass(typeof(PipeType)).Cast<PipeType>().Select(t => t.Name));
+                    if (tipo.Duplicate(nome) is PipeType novo)
+                    {
+                        alvo = novo; res.CriouTipo = true;
+                        // o duplicado herda as regras do tipo de origem: zera, para só valerem as peças da família do usuário
+                        var rpmNovo = novo.RoutingPreferenceManager;
+                        foreach (var gr in new[] { RoutingPreferenceRuleGroupType.Elbows, RoutingPreferenceRuleGroupType.Junctions, RoutingPreferenceRuleGroupType.Transitions, RoutingPreferenceRuleGroupType.Unions, RoutingPreferenceRuleGroupType.Caps })
+                            for (int i = rpmNovo.GetNumberOfRules(gr) - 1; i >= 0; i--) rpmNovo.RemoveRule(gr, i);
+                        logs?.Add($"[Tipo de tubo] Criado '{nome}' (nome da família) com as peças dela.");
+                    }
+                }
+                res.Tipo = alvo;
+                var rpm = alvo.RoutingPreferenceManager;
+                bool protegido = !res.CriouTipo;   // regra que o usuário vinculou num tipo dele não é trocada por outra família
+                var grupos = new[]
+                {
+                    (Grupo: RoutingPreferenceRuleGroupType.Elbows, G: GrupoConexao.Joelho, Prefixo: "Joelho:", Peca: "joelho"),
+                    (Grupo: RoutingPreferenceRuleGroupType.Junctions, G: GrupoConexao.Juncao, Prefixo: "Tê:", Peca: "tê")
+                };
+
+                var t0 = PipeFittingAutoConnector.VerificarConexoes(doc, alvo.Id, systemTypeId, nivel.Id, dnFt);
+                (res.JoelhoOk, res.TeOk) = Resultado(t0.Detalhe); res.Detalhe = t0.Detalhe;
+                try { rpm.PreferredJunctionType = PreferredJunctionType.Tee; } catch (Exception ex) { RelatorioOperacao.Registrar(ex, "PreferredJunctionType"); }
+
+                foreach (var g in grupos)
+                {
+                    bool ok = g.G == GrupoConexao.Joelho ? res.JoelhoOk : res.TeOk;
+                    bool forcar = forcarIndicadas && PlanejadorTipoTubo.TemIndicadas(conexoes, g.G, familiasIndicadas);
+                    bool temRegra = TemRegraValida(doc, rpm, g.Grupo);
+                    if (ok && !forcar) continue;
+                    if (!forcar && protegido && temRegra) continue;     // mantém a família do usuário; a falha é explicada abaixo
+                    bool vinculou = AjustarGrupoComSonda(doc, alvo, rpm, g.Grupo, g.G, conexoes, systemTypeId, nivel.Id, dnFt, diametroMm, g.Prefixo, familiasIndicadas, forcar, alvo.Name);
+                    if (g.G == GrupoConexao.Joelho) res.JoelhoOk = res.JoelhoOk || vinculou; else res.TeOk = res.TeOk || vinculou;
+                    if (forcar && !vinculou)
+                    {
+                        var nomes = conexoes.Where(c => c.FamiliaId != 0 && familiasIndicadas.Contains(c.FamiliaId) && PlanejadorTipoTubo.ClasseEfetiva(c) == (g.G == GrupoConexao.Joelho ? ClasseConexao.Joelho : ClasseConexao.Te)).Select(c => c.Familia);
+                        mensagemFamilia = (mensagemFamilia == null ? "" : mensagemFamilia + "\n") + PlanejadorTipoTubo.MensagemFamiliaSemPeca(alvo.Name, diametroMm, g.Peca, nomes, null);
+                        if (g.G == GrupoConexao.Joelho) res.JoelhoOk = false; else res.TeOk = false;
+                    }
+                }
+
+                var t1 = PipeFittingAutoConnector.VerificarConexoes(doc, alvo.Id, systemTypeId, nivel.Id, dnFt);
+                var (j1, e1) = Resultado(t1.Detalhe);
+                res.JoelhoOk = j1 && (mensagemFamilia == null || res.JoelhoOk); res.TeOk = e1 && (mensagemFamilia == null || res.TeOk); res.Detalhe = t1.Detalhe;
+                res.Ok = t1.Ok && mensagemFamilia == null;
+                if (res.Ok) ConfigurarPreferenciasComSeguranca(doc, alvo);   // transições/uniões/tampas: melhor esforço, sem sonda
+
+                if (!res.Ok && res.CriouTipo) { doc.Delete(alvo.Id); res.Tipo = tipo; res.CriouTipo = false; }
+                else if (!res.Ok)
+                {
+                    // família do usuário sem peça neste Ø: nomeia a família que o tipo usa
+                    var msgs = new List<string>();
+                    foreach (var g in grupos)
+                    {
+                        bool ok = g.G == GrupoConexao.Joelho ? res.JoelhoOk : res.TeOk;
+                        if (!ok && TemRegraValida(doc, rpm, g.Grupo))
+                            msgs.Add(PlanejadorTipoTubo.MensagemFamiliaSemPeca(alvo.Name, diametroMm, g.Peca, FamiliasDasRegras(doc, rpm, g.Grupo), res.Detalhe));
+                    }
+                    if (msgs.Count > 0 && mensagemFamilia == null) mensagemFamilia = string.Join("\n", msgs);
+                }
+            });
+
+            if (!res.Ok) res.Mensagem = mensagemFamilia ?? PlanejadorTipoTubo.MensagemSemConexao(res.Tipo?.Name, diametroMm, conexoes, res.JoelhoOk, res.TeOk, res.Detalhe);
+            else if (logs != null) logs.Add($"[Tipo de tubo] '{res.Tipo.Name}' valida joelho e tê em Ø {diametroMm:F0} mm.");
+            return res;
+        }
+
+        /// <summary>Testa, uma a uma, as famílias candidatas do grupo (as indicadas pelo usuário primeiro); fica com a primeira que a sonda aceita e a deixa como regra nº 1.</summary>
+        private static bool AjustarGrupoComSonda(Document doc, PipeType tipo, RoutingPreferenceManager rpm, RoutingPreferenceRuleGroupType grupo, GrupoConexao g,
+            List<ConexaoTemplate> conexoes, ElementId systemTypeId, ElementId nivelId, double dnFt, double dnMm, string prefixoErro, IReadOnlySet<long> indicadas, bool somenteIndicadas, string nomeTipoTubo)
+        {
+            foreach (var c in PlanejadorTipoTubo.Candidatas(conexoes, g, dnMm, indicadas, somenteIndicadas, nomeTipoTubo).Take(12))
+            {
+                var symbol = doc.GetElement(new ElementId(c.Id)) as FamilySymbol;
+                if (symbol == null) continue;
+                bool adicionou = false;
+                try
+                {
+                    if (!symbol.IsActive) { symbol.Activate(); doc.Regenerate(); }
+                    // a mesma peça não fica duplicada nas regras
+                    for (int i = rpm.GetNumberOfRules(grupo) - 1; i >= 0; i--)
+                        if (rpm.GetRule(grupo, i)?.MEPPartId == symbol.Id) rpm.RemoveRule(grupo, i);
+                    var regra = new RoutingPreferenceRule(symbol.Id, $"SmartHidro - {symbol.FamilyName} - {symbol.Id.Value}");
+                    regra.AddCriterion(PrimarySizeCriterion.All());
+                    rpm.AddRule(grupo, regra, 0); adicionou = true;
+                    var t = PipeFittingAutoConnector.VerificarConexoes(doc, tipo.Id, systemTypeId, nivelId, dnFt);
+                    if (t.Detalhe == null || t.Detalhe.IndexOf(prefixoErro, StringComparison.Ordinal) < 0) return true;
+                }
+                catch (Exception ex) { RelatorioOperacao.Registrar(ex, "Regra de roteamento"); }
+                if (adicionou) { try { rpm.RemoveRule(grupo, 0); } catch (Exception ex) { RelatorioOperacao.Registrar(ex, "RemoveRule"); } }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Depois de carregar famílias: as peças (joelho/tê) das famílias que o usuário ACABOU de carregar viram as regras nº 1 do tipo
+        /// "PVC - Smart Hidro" (criado a partir do Default se não existir), cada uma validada pela sonda no diâmetro pedido.
+        /// Sem peças de conexão nas famílias carregadas, só garante que exista um tipo utilizável.
+        /// </summary>
+        public static string PrepararAposCarga(Document doc, IReadOnlySet<long> familiasIndicadas = null, double diametroMm = 25.0)
+        {
+            var sistema = new FilteredElementCollector(doc).OfClass(typeof(PipingSystemType)).Cast<PipingSystemType>()
+                .OrderBy(s => s.SystemClassification == MEPSystemClassification.DomesticColdWater ? 0 : 1).FirstOrDefault();
+            if (sistema == null) return "Não há sistema de tubulação no projeto: o tipo de tubo será preparado no primeiro traçado.";
+            var tipos = new FilteredElementCollector(doc).OfClass(typeof(PipeType)).Cast<PipeType>().ToList();
+            var conexoes = ListarConexoes(doc);
+            bool temIndicadas = PlanejadorTipoTubo.TemIndicadas(conexoes, GrupoConexao.Joelho, familiasIndicadas) || PlanejadorTipoTubo.TemIndicadas(conexoes, GrupoConexao.Juncao, familiasIndicadas);
+            if (!temIndicadas)
+                return "Nenhuma peça de joelho/tê foi reconhecida nas famílias carregadas (famílias com 'ZNãoUsar' são ignoradas). Carregue famílias da categoria Conexões de Tubulação.";
+
+            // o tipo tem o nome REAL da família: reaproveita se já existe, senão cria a partir do tipo de origem (o "Default" não é alterado)
+            var nomesFam = conexoes.Where(c => c.FamiliaId != 0 && familiasIndicadas.Contains(c.FamiliaId) && PlanejadorTipoTubo.ClasseEfetiva(c) is ClasseConexao.Joelho or ClasseConexao.Te).Select(c => c.Familia);
+            string nomeTipo = PlanejadorTipoTubo.NomeTipoDaFamilia(nomesFam);
+            var existente = tipos.FirstOrDefault(t => t.Name.Equals(nomeTipo, StringComparison.OrdinalIgnoreCase));
+            var logs = new List<string>();
+            ResultadoPreparoTipo r;
+            if (existente != null) r = GarantirConexoes(doc, existente, false, sistema.Id, diametroMm, logs, familiasIndicadas, true);
+            else
+            {
+                var origem = tipos.FirstOrDefault(t => t.Name.Equals("Default", StringComparison.OrdinalIgnoreCase)) ?? tipos.FirstOrDefault();
+                if (origem == null) return "O projeto não tem nenhum tipo de tubo para servir de origem.";
+                r = GarantirConexoes(doc, origem, true, sistema.Id, diametroMm, logs, familiasIndicadas, true);
+            }
+            return r.Ok ? string.Join("\n", logs) : r.Mensagem;
+        }
+
         public static void ConfigurarPreferenciasComSeguranca(Document doc, PipeType pipeType)
         {
             try
@@ -270,11 +475,11 @@ namespace BahrHidro.Revit
                     var rpm = pipeType.RoutingPreferenceManager;
                     try { rpm.PreferredJunctionType = PreferredJunctionType.Tee; } catch (Exception exSvc6) { RelatorioOperacao.Registrar(exSvc6, "PipeRoutingProfileService"); }
 
-                    TentarAdicionarRegraSegura(doc, rpm, conexoes, RoutingPreferenceRuleGroupType.Elbows);
-                    TentarAdicionarRegraSegura(doc, rpm, conexoes, RoutingPreferenceRuleGroupType.Junctions);
-                    TentarAdicionarRegraSegura(doc, rpm, conexoes, RoutingPreferenceRuleGroupType.Transitions);
-                    TentarAdicionarRegraSegura(doc, rpm, conexoes, RoutingPreferenceRuleGroupType.Unions);
-                    TentarAdicionarRegraSegura(doc, rpm, conexoes, RoutingPreferenceRuleGroupType.Caps);
+                    TentarAdicionarRegraSegura(doc, rpm, conexoes, RoutingPreferenceRuleGroupType.Elbows, pipeType.Name);
+                    TentarAdicionarRegraSegura(doc, rpm, conexoes, RoutingPreferenceRuleGroupType.Junctions, pipeType.Name);
+                    TentarAdicionarRegraSegura(doc, rpm, conexoes, RoutingPreferenceRuleGroupType.Transitions, pipeType.Name);
+                    TentarAdicionarRegraSegura(doc, rpm, conexoes, RoutingPreferenceRuleGroupType.Unions, pipeType.Name);
+                    TentarAdicionarRegraSegura(doc, rpm, conexoes, RoutingPreferenceRuleGroupType.Caps, pipeType.Name);
                 });
             }
             catch (Exception exSvc7) { RelatorioOperacao.Registrar(exSvc7, "PipeRoutingProfileService"); }
@@ -284,13 +489,14 @@ namespace BahrHidro.Revit
             Document doc,
             RoutingPreferenceManager rpm,
             List<FamilySymbol> conexoes,
-            RoutingPreferenceRuleGroupType groupType)
+            RoutingPreferenceRuleGroupType groupType,
+            string nomeTipoTubo)
         {
             if (TemRegraValida(doc, rpm, groupType))
                 return;
 
             var candidatas = conexoes
-                .Where(s => EhCompativelComGrupo(s, groupType))
+                .Where(s => EhCompativelComGrupo(s, groupType) && PlanejadorTipoTubo.Permitida(s.FamilyName, s.Name, nomeTipoTubo))   // sem ZNãoUsar e sem misturar Roscável/Soldável
                 .OrderBy(s => s.FamilyName.IndexOf("Aninhad", StringComparison.OrdinalIgnoreCase) >= 0 ? 1 : 0)
                 .ToList();
 
