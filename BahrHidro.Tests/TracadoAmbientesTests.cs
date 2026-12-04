@@ -103,13 +103,14 @@ public class TracadoAmbientesTests
     }
 
     [Fact]
-    public void Conector_Dentro_Da_Parede_Leva_A_Perna_Para_A_Frente_Do_Lado_Do_Aparelho()
+    public void Conector_Dentro_Da_Parede_Mantem_A_Prumada_Dentro_Da_Parede_Do_Lado_Do_Aparelho()
     {
         var parede = new ParedeCena("div", 0, 0, 3, 0, 0.12, 0, 2.8);
         var ap = new List<AparelhoCena> { new("t1", "Tanque 01", "Tanque", 1.5, 0.02, 0, 0.90, 0, 1, 0.7) };
         var plano = GeradorTracadoAguaFria.Gerar(new CenaHidraulica(ap, new[] { parede }, new List<ObstaculoCena>(), 0, 2.7, new OrigemCena("Caixa", 0.5, 1.5, 0.5, 0, -1), Ambientes: Ambientes()));
-        Assert.Contains(plano.Alertas, a => a.Contains("para a frente da parede"));
-        Assert.All(plano.Segmentos.Where(s => s.AparelhoId == "t1").SelectMany(s => s.Pontos), p => Assert.True(p.Y >= -0.06 - 1e-6, $"y = {p.Y:F3}"));
+        // a prumada desce DENTRO da parede, na metade do lado do aparelho (y ≥ 0): nunca à frente dela nem na metade oposta
+        Assert.DoesNotContain(plano.Alertas, a => a.Contains("para a frente da parede"));
+        Assert.All(plano.Segmentos.Where(s => s.AparelhoId == "t1").SelectMany(s => s.Pontos), p => Assert.True(p.Y >= -1e-6, $"y = {p.Y:F3}"));
     }
 
     [Fact]

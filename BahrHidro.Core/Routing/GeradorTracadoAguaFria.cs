@@ -61,6 +61,8 @@ namespace BahrHidro.Core.Routing
         private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
         /// <summary>Folga entre o tubo e a face oposta da parede (m).</summary>
         private const double CobrimentoNaParedeM = 0.01;
+        /// <summary>Limite do pé da prumada em relação ao EIXO da parede, no lado clicado (m): 0 = o pé nunca cruza o eixo para o lado oposto ao clique.</summary>
+        private const double MargemEixoM = 0.0;
 
         private sealed class Term
         {
@@ -615,6 +617,16 @@ namespace BahrHidro.Core.Routing
             double perpFix = t.AlongU ? fix.V : fix.U, perpBase = t.AlongU ? t.Base.V : t.Base.U;
             double perp = perpFix;
             if (!t.SemParede && Math.Abs(perpFix - perpBase) > 0.30) perp = perpBase + Math.Sign(perpFix - perpBase) * (t.EspessuraM / 2 + 0.02);
+            else if (!t.SemParede)
+            {
+                // Prumada dentro da parede e conector junto da face clicada: a perna horizontal até o pé ficava < 10 cm e o Revit não montava o
+                // joelho (a prumada terminava "seca"). A ponta sai da parede, para o lado do aparelho, até o mínimo de perna de ponta (10 cm):
+                // joelho no pé da prumada + trecho perpendicular à parede, para fora, onde o aparelho é ligado. Só alonga até 5 cm
+                // (tolerância da ligação ao conector); conector bem dentro da parede não é deslocado.
+                double perna = Math.Abs(perpFix - perpBase), falta = ComprimentoMinimoTrecho.MinimoPontaAparelhoM - perna;
+                if (falta > 1e-9 && falta <= 0.05 && (perpFix - perpBase) * t.Sinal >= -1e-9)
+                    perp = perpBase + t.Sinal * ComprimentoMinimoTrecho.MinimoPontaAparelhoM;
+            }
             return t.AlongU ? new Ponto2(t.Base.U, perp) : new Ponto2(perp, t.Base.V);
         }
 
@@ -655,6 +667,14 @@ namespace BahrHidro.Core.Routing
 
                     if (!ordenados[0].SemParede && Math.Abs(op.OffsetLateralM) < 1e-9)
                     {
+                        // Lado clicado: se todos os aparelhos da linha estão do MESMO lado da parede, o pé da prumada nunca cruza o EIXO
+                        // (limite = eixo, no lado do clique), em vez da face oposta. Com o conector na face clicada de uma parede
+                        // fina, a perna mínima (10-15 cm) levava o pé para a metade/face OPOSTA (ex.: −3,5 cm do eixo numa parede de 12 cm),
+                        // isto é, o tubo saía do lado de fora do ambiente. Sem espaço para a perna mínima na metade clicada, a prumada
+                        // fica no próprio eixo (dentro da parede) com perna curta: ela desce por dentro da parede, nunca à frente dela. Linha compartilhada por lados OPOSTOS (geminados) mantém
+                        // o limite antigo (face oposta): uma única linha não pode estar dos dois lados.
+                        bool ladoUnico = ordenados.All(t => t.Sinal == ordenados[0].Sinal);
+
                         // perna de ponta: a linha entra na parede até a distância mínima do conector mais próximo, de cada lado
                         double hi = double.PositiveInfinity, lo = double.NegativeInfinity;
                         for (int i = 0; i < ordenados.Count; i++)
@@ -663,7 +683,8 @@ namespace BahrHidro.Core.Routing
                             // empurrava o pé para fora dela: o tubo corria na face externa. Se a parede não comporta a perna mínima, usa-se a
                             // mínima de ponta de aparelho (10 cm) e, em último caso, o limite da parede.
                             double axis = ordenados[i].AlongU ? ordenados[i].Proj.V : ordenados[i].Proj.U;
-                            double meia = ordenados[i].EspessuraM > 0.04 ? ordenados[i].EspessuraM / 2.0 - CobrimentoNaParedeM : double.PositiveInfinity;
+                            double meia = ladoUnico ? -MargemEixoM
+                                        : ordenados[i].EspessuraM > 0.04 ? ordenados[i].EspessuraM / 2.0 - CobrimentoNaParedeM : double.PositiveInfinity;
                             bool semLugar = false;
                             if (ordenados[i].Sinal > 0)
                             {
@@ -672,7 +693,9 @@ namespace BahrHidro.Core.Routing
                                 if (h < longe)
                                 {
                                     double h2 = fixPerp[i] - ComprimentoMinimoTrecho.MinimoPontaAparelhoM;
-                                    if (h2 >= longe) h = h2; else semLugar = true;
+                                    if (h2 >= longe) h = h2;
+                                    else if (ladoUnico) h = longe;   // prumada DENTRO da parede, no eixo (metade clicada): perna curta, nunca à frente nem atrás
+                                    else semLugar = true;
                                 }
                                 if (semLugar) lo = Math.Max(lo, fixPerp[i] + op.PernaMinimaPontaM);   // à frente da parede, do lado do aparelho
                                 else { hi = Math.Min(hi, h); lo = Math.Max(lo, longe); }
@@ -684,7 +707,9 @@ namespace BahrHidro.Core.Routing
                                 if (l > longe)
                                 {
                                     double l2 = fixPerp[i] + ComprimentoMinimoTrecho.MinimoPontaAparelhoM;
-                                    if (l2 <= longe) l = l2; else semLugar = true;
+                                    if (l2 <= longe) l = l2;
+                                    else if (ladoUnico) l = longe;
+                                    else semLugar = true;
                                 }
                                 if (semLugar) hi = Math.Min(hi, fixPerp[i] - op.PernaMinimaPontaM);
                                 else { lo = Math.Max(lo, l); hi = Math.Min(hi, longe); }

@@ -804,12 +804,24 @@
                 </DockPanel>
 
                 
-                </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto" Padding="0" Visibility="{Binding Visibility, ElementName=PanelAguaFria}" VerticalAlignment="Stretch"><DockPanel x:Name="PanelAguaFria" Visibility="Collapsed" Margin="0,0,0,24" VerticalAlignment="Stretch">
+                </ScrollViewer><ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled" HorizontalAlignment="Left" Width="{Binding ViewportWidth, ElementName=MainPagesScrollViewer}" Padding="0" Visibility="{Binding Visibility, ElementName=PanelAguaFria}" VerticalAlignment="Stretch"><DockPanel x:Name="PanelAguaFria" Visibility="Collapsed" Margin="0,0,0,24" VerticalAlignment="Stretch">
                     
                     <Border DockPanel.Dock="Top" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,12">
-                        <StackPanel>
-                            <DockPanel Margin="0,0,0,8">
-                                <StackPanel x:Name="HeaderActionsAguaFria" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+                        <Grid>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                <StackPanel Grid.Row="0" Grid.Column="0" VerticalAlignment="Center" Margin="0,0,24,0">
+                                    <TextBlock Text="2. Rede de Água Fria — Dimensionamento Hidráulico (NBR 5626)" FontSize="17" FontWeight="Bold" Foreground="#0F172A" />
+                                    <TextBlock Text="Alimentação da rua até o reservatório e rede interna de distribuição por gravidade." FontSize="12" Foreground="#64748B" />
+                                </StackPanel>
+                            <WrapPanel Grid.Row="0" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <TextBlock Text="Sub-rede / Trecho:" FontSize="12" FontWeight="SemiBold" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <ComboBox x:Name="SubRedeComboBox" Width="300" Margin="0,0,14,0" SelectionChanged="SubRedeComboBox_SelectionChanged" />
+                                <TextBlock Text="Pressão da Rua / Entrada (m.c.a.):" FontSize="12" FontWeight="SemiBold" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBox x:Name="PressaoRuaAguaFriaTextBox" Text="15,0" Width="68" Margin="0,0,8,0" />
+                                <Button Content="Recarregar Sub-rede" Style="{StaticResource SecondaryButton}" Height="32" Padding="10,0" Click="RecarregarSubRede_Click" />
+                            </WrapPanel>
+                            <WrapPanel x:Name="HeaderActionsAguaFria" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,10,0,0" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
                                     <Button Content="Detectar Rede (3D)" Style="{StaticResource RevitActionButton}" Margin="0,0,6,0" Click="DetectarRedeAutoRevit_Click" />
                                     <Button Content="Apontar Início no 3D" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0" Click="ImportarRevit_Click" />
                                     <Button Content="Dimensionar e Aplicar Tudo" Style="{StaticResource RevitApplyButton}" Margin="0,0,6,0" Click="DimensionarEAplicarTudo_Click" ToolTip="Calcula a rede inteira de uma só vez e atualiza o Revit (diâmetros, marcas Tubo NN, conexões e tags)." />
@@ -817,22 +829,8 @@
                                     <Button Content="Esquema Vertical" Style="{StaticResource SecondaryButton}" Click="GerarEsquemaVertical_Click" />
                                     <Button x:Name="BtnPintarAuditoria3D" Content="Pintar 3D" Style="{StaticResource SecondaryButton}" Margin="6,0,0,0" Visibility="Collapsed" Click="PintarAuditoria3D_Click" />
                                     <Button x:Name="BtnLimparAuditoria3D" Content="Limpar Cores" Style="{StaticResource SecondaryButton}" Margin="6,0,0,0" Visibility="Collapsed" Click="LimparAuditoria3D_Click" />
-                                </StackPanel>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="2. Rede de Água Fria — Dimensionamento Hidráulico (NBR 5626)" FontSize="17" FontWeight="Bold" Foreground="#0F172A" />
-                                    <TextBlock Text="Alimentação da rua até o reservatório e rede interna de distribuição por gravidade." FontSize="12" Foreground="#64748B" />
-                                </StackPanel>
-                            </DockPanel>
-
-                            
-                            <WrapPanel VerticalAlignment="Center">
-                                <TextBlock Text="Sub-rede / Trecho:" FontSize="12" FontWeight="SemiBold" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                <ComboBox x:Name="SubRedeComboBox" Width="340" Margin="0,0,14,0" SelectionChanged="SubRedeComboBox_SelectionChanged" />
-                                <TextBlock Text="Pressão da Rua / Entrada (m.c.a.):" FontSize="12" FontWeight="SemiBold" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                <TextBox x:Name="PressaoRuaAguaFriaTextBox" Text="15,0" Width="68" Margin="0,0,8,0" />
-                                <Button Content="Recarregar Sub-rede" Style="{StaticResource SecondaryButton}" Height="32" Padding="10,0" Click="RecarregarSubRede_Click" />
                             </WrapPanel>
-                        </StackPanel>
+                        </Grid>
                     </Border>
                     <Border DockPanel.Dock="Bottom" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="24,10">
                         <DockPanel>
@@ -842,83 +840,75 @@
                         </DockPanel>
                     </Border>
 
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,18" HorizontalScrollBarVisibility="Auto" VerticalAlignment="Stretch">
-                        <StackPanel>
-                            
-                            <Grid Margin="0,0,0,16">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="16" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
+                    <ScrollViewer VerticalScrollBarVisibility="Disabled" Padding="20,10,20,6" HorizontalScrollBarVisibility="Disabled" VerticalAlignment="Stretch">
+                    <ScrollViewer.Resources>
+                        <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+                            <Setter Property="Padding" Value="8,0" />
+                            <Setter Property="VerticalContentAlignment" Value="Center" />
+                            <Setter Property="BorderThickness" Value="0" />
+                            <Setter Property="ToolTip" Value="{Binding RelativeSource={RelativeSource Self}, Path=Content.Text}" />
+                        </Style>
+                        <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                            <Setter Property="Padding" Value="8,0" />
+                            <Setter Property="VerticalContentAlignment" Value="Center" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
+                        </Style>
 
-                                
-                                <Border Grid.Column="0" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="14">
+                        <Style x:Key="TabAF" TargetType="TabItem">
+                            <Setter Property="Padding" Value="18,9" />
+                            <Setter Property="FontSize" Value="13" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
+                            <Setter Property="Foreground" Value="#64748B" />
+                            <Setter Property="Cursor" Value="Hand" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="TabItem">
+                                        <Border x:Name="tabBd" Background="Transparent" BorderBrush="Transparent" BorderThickness="0,0,0,3" Padding="{TemplateBinding Padding}" Margin="0,0,6,0">
+                                            <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="tabBd" Property="Background" Value="#F1F5F9" />
+                                                <Setter Property="Foreground" Value="#0F172A" />
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="tabBd" Property="BorderBrush" Value="#F28C38" />
+                                                <Setter Property="Foreground" Value="#0F172A" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ScrollViewer.Resources>
+                    <TabControl BorderThickness="0" Padding="0" Background="Transparent">
+                        <TabItem Header="Resultados por Trecho" Style="{StaticResource TabAF}">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,14,4,0">
+                                <StackPanel>
+                                <Border Background="#FFF7ED" BorderBrush="#FDBA74" BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,0,0,12">
                                     <StackPanel>
-                                        <DockPanel Margin="0,0,0,8">
-                                            <TextBlock x:Name="ResumoRedeText" DockPanel.Dock="Right" Text="0 elementos" FontSize="12" FontWeight="SemiBold" Foreground="#F28C38" VerticalAlignment="Center" />
-                                            <TextBlock Text="1. Nós e Reservatórios Lidos do Modelo 3D" FontSize="14" FontWeight="Bold" Foreground="#0F172A" />
-                                        </DockPanel>
-
-                                        <DataGrid x:Name="NosDataGrid" Height="230" AutoGenerateColumns="False" IsReadOnly="True" Background="White" MaxHeight="230" VerticalScrollBarVisibility="Auto">
-                                            <DataGrid.Columns>
-                                                <DataGridTextColumn Header="Identificação" Binding="{Binding Name}" Width="*" />
-                                                <DataGridTextColumn Header="Tipo" Binding="{Binding TypeLabel}" Width="100" />
-                                                <DataGridTextColumn Header="Cota (m)" Binding="{Binding ElevationDisplay}" Width="75" />
-                                                <DataGridTextColumn Header="Vazão (L/s)" Binding="{Binding DemandDisplay}" Width="80" />
-                                                <DataGridTextColumn Header="Peso (ΣP)" Binding="{Binding WeightDisplay}" Width="75" />
-                                            </DataGrid.Columns>
-                                        </DataGrid>
-                                    </StackPanel>
-                                </Border>
-
-                                
-                                <Border Grid.Column="2" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="14">
-                                    <StackPanel>
-                                        <DockPanel Margin="0,0,0,8">
-                                            <TextBlock x:Name="ResumoTrechosText" DockPanel.Dock="Right" Text="0 trecho(s)" FontSize="12" FontWeight="SemiBold" Foreground="#F28C38" VerticalAlignment="Center" />
-                                            <TextBlock Text="2. Trechos de Tubulação Lidos do Modelo 3D" FontSize="14" FontWeight="Bold" Foreground="#0F172A" />
-                                        </DockPanel>
-
-                                        <DataGrid x:Name="TrechosDataGrid" Height="230" AutoGenerateColumns="False" IsReadOnly="True" Background="White" MaxHeight="230" VerticalScrollBarVisibility="Auto">
-                                            <DataGrid.Columns>
-                                                <DataGridTextColumn Header="Trecho" Binding="{Binding Name}" Width="85" />
-                                                <DataGridTextColumn Header="Ligação (Montante → Jusante)" Binding="{Binding ConnectionDisplay}" Width="*" />
-                                                <DataGridTextColumn Header="Comp. (m)" Binding="{Binding LengthDisplay}" Width="75" />
-                                                <DataGridTextColumn Header="Ø (mm)" Binding="{Binding DiameterDisplay}" Width="65" />
-                                                <DataGridTextColumn Header="K" Binding="{Binding KDisplay}" Width="55" />
-                                            </DataGrid.Columns>
-                                        </DataGrid>
-                                    </StackPanel>
-                                </Border>
-                            </Grid>
-
-                            
-                            <Border Background="#FFF7ED" BorderBrush="#FDBA74" BorderThickness="1" CornerRadius="6" Padding="14" Margin="0,0,0,16">
-                                <DockPanel>
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock Text="Viscosidade Cinemática (m²/s):" FontWeight="SemiBold" Foreground="#9A3412" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                        <TextBox x:Name="RedeViscosidadeTextBox" Width="130" Text="0,000001003" Margin="0,0,16,0" />
+                                        <TextBox x:Name="RedeViscosidadeTextBox" Width="130" Text="0,000001003" Margin="0,3,16,3" />
                                         <TextBlock Text="Material:" FontWeight="SemiBold" Foreground="#9A3412" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                        <ComboBox x:Name="RedeMaterialComboBox" Width="150" Margin="0,0,16,0" DropDownOpened="RedeMaterialComboBox_DropDownOpened" ToolTip="O dimensionamento usa somente as bitolas deste material do catálogo." />
+                                        <ComboBox x:Name="RedeMaterialComboBox" Width="150" Margin="0,3,16,3" DropDownOpened="RedeMaterialComboBox_DropDownOpened" ToolTip="O dimensionamento usa somente as bitolas deste material do catálogo." />
                                         <TextBlock Text="P mín. ponto (m.c.a.):" FontWeight="SemiBold" Foreground="#9A3412" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                        <TextBox x:Name="RedePressaoMinimaTextBox" Width="50" Text="1,0" Margin="0,0,16,0" ToolTip="NBR 5626:2020 — pressão dinâmica mínima nos pontos de utilização: 10 kPa (≈ 1,0 m.c.a.). Aumente se o fabricante do aparelho exigir mais." />
+                                        <TextBox x:Name="RedePressaoMinimaTextBox" Width="50" Text="1,0" Margin="0,3,16,3" ToolTip="NBR 5626:2020 — pressão dinâmica mínima nos pontos de utilização: 10 kPa (≈ 1,0 m.c.a.). Aumente se o fabricante do aparelho exigir mais." />
                                         <TextBlock Text="Perda de carga:" FontWeight="SemiBold" Foreground="#9A3412" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                        <ComboBox x:Name="RedeMetodoPerdaComboBox" Width="190" SelectedIndex="0" Margin="0,0,16,0" ToolTip="Darcy-Weisbach usa a rugosidade do material; Fair-Whipple-Hsiao é a fórmula empírica usada na prática da NBR 5626. A perda localizada é sempre ΣK·V²/2g.">
+                                        <ComboBox x:Name="RedeMetodoPerdaComboBox" Width="190" SelectedIndex="0" Margin="0,3,16,3" ToolTip="Darcy-Weisbach usa a rugosidade do material; Fair-Whipple-Hsiao é a fórmula empírica usada na prática da NBR 5626. A perda localizada é sempre ΣK·V²/2g.">
                                             <ComboBoxItem Content="Darcy-Weisbach (rugosidade)" Tag="DW" />
                                             <ComboBoxItem Content="Fair-Whipple-Hsiao (NBR 5626)" Tag="FWH" />
                                         </ComboBox>
-                                        <CheckBox x:Name="RedePressaoPorAparelhoCheckBox" IsChecked="True" Content="P mín. por aparelho" VerticalAlignment="Center" Margin="0,0,16,0" ToolTip="Válvula de descarga ≥ 1,5 m.c.a.; chuveiro/aquecedor ≥ 2,0 m.c.a.; demais pontos usam o mínimo geral. Use o dado do fabricante quando houver." />
+                                        <CheckBox x:Name="RedePressaoPorAparelhoCheckBox" IsChecked="True" Content="P mín. por aparelho" VerticalAlignment="Center" Margin="0,3,16,3" ToolTip="Válvula de descarga ≥ 1,5 m.c.a.; chuveiro/aquecedor ≥ 2,0 m.c.a.; demais pontos usam o mínimo geral. Use o dado do fabricante quando houver." />
                                         <Button Content="Calcular Rede Hidráulica" Style="{StaticResource PrimaryButton}" Click="CalcularRede_Click" />
+                                    </WrapPanel>
+                                        <TextBlock x:Name="StatusCalculoAguaFriaText" TextWrapping="Wrap" Margin="0,6,0,0" Text="Importe a rede 3D do Revit e clique em Calcular." Foreground="#C26619" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
                                     </StackPanel>
-                                    <TextBlock x:Name="StatusCalculoAguaFriaText" DockPanel.Dock="Right" Text="Importe a rede 3D do Revit e clique em Calcular." Foreground="#C26619" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                </DockPanel>
-                            </Border>
+                                </Border>
 
-                            
                             <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,14">
                                 <DockPanel>
-                                    <CheckBox x:Name="ChkSomenteTrocados" DockPanel.Dock="Right" Content="Mostrar apenas tubos trocados" FontSize="12" FontWeight="SemiBold" Foreground="#9A3412" VerticalAlignment="Center" Checked="ChkSomenteTrocados_Changed" Unchecked="ChkSomenteTrocados_Changed" />
+                                    <CheckBox x:Name="ChkSomenteTrocados" DockPanel.Dock="Bottom" HorizontalAlignment="Left" Margin="0,6,0,0" Content="Mostrar apenas tubos trocados" FontSize="12" FontWeight="SemiBold" Foreground="#9A3412" VerticalAlignment="Center" Checked="ChkSomenteTrocados_Changed" Unchecked="ChkSomenteTrocados_Changed" />
                                     <StackPanel>
                                         <TextBlock Text="RELATÓRIO DE SUBSTITUIÇÃO E DIMENSIONAMENTO DOS TUBOS" FontSize="11" FontWeight="Bold" Foreground="#475569" Margin="0,0,0,2" />
                                         <Border Background="#FFFBEB" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,10">
@@ -933,32 +923,34 @@
                                 </DockPanel>
                             </Border>
 
-                            
                             <StackPanel Margin="0,0,0,14">
-                                <TextBlock Text="Resultados por Trecho — Comparativo (De → Para), Impacto Hidráulico e Motivo Técnico (clique em um trecho para ajustar manualmente)" FontSize="13" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,6" />
-                                <DataGrid x:Name="ResultadosTrechosDataGrid" Height="230" AutoGenerateColumns="False" IsReadOnly="False" CanUserAddRows="False" CanUserDeleteRows="False" Background="White" SelectionMode="Single" SelectionUnit="FullRow" SelectionChanged="ResultadosTrechosDataGrid_SelectionChanged" CellEditEnding="ResultadosTrechosDataGrid_CellEditEnding" MaxHeight="230" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+                                <TextBlock Text="Resultados por Trecho — Comparativo (De → Para), Impacto Hidráulico e Motivo Técnico (clique em um trecho para ajustar manualmente)" FontSize="13" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,6" TextWrapping="Wrap" />
+                                <DataGrid x:Name="ResultadosTrechosDataGrid" CanUserResizeColumns="True" FrozenColumnCount="1" ColumnHeaderHeight="32" RowHeight="28" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E2E8F0" AlternatingRowBackground="#F8FAFC" MinColumnWidth="70" Height="Auto" MinHeight="260" MaxHeight="520" AutoGenerateColumns="False" IsReadOnly="False" CanUserAddRows="False" CanUserDeleteRows="False" Background="White" SelectionMode="Single" SelectionUnit="FullRow" SelectionChanged="ResultadosTrechosDataGrid_SelectionChanged" CellEditEnding="ResultadosTrechosDataGrid_CellEditEnding" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
                                     <DataGrid.Columns>
-                                        <DataGridTextColumn Header="Tubo / Trecho" Binding="{Binding Name}" IsReadOnly="True" Width="96" />
-                                        <DataGridTextColumn Header="ElementId" Binding="{Binding ElementIdsDisplay}" IsReadOnly="True" Width="86" />
-                                        <DataGridTextColumn Header="Sistema" Binding="{Binding SystemDisplay}" IsReadOnly="True" Width="110" />
-                                        <DataGridTextColumn Header="Ligação" Binding="{Binding ConnectionDisplay}" IsReadOnly="True" Width="140" />
-                                        <DataGridTextColumn Header="Comp. (m)" Binding="{Binding LengthDisplay}" IsReadOnly="True" Width="66" />
-                                        <DataGridTextColumn Header="Q (L/s)" Binding="{Binding FlowDisplay}" IsReadOnly="True" Width="62" />
-                                        <DataGridTextColumn Header="ΣPesos" Binding="{Binding WeightDisplay}" IsReadOnly="True" Width="60" />
-                                        <DataGridTextColumn Header="V (m/s)" Binding="{Binding VelocityDisplay}" IsReadOnly="True" Width="62" />
-                                        <DataGridTextColumn Header="ΔH (mca)" Binding="{Binding HeadLossDisplay}" IsReadOnly="True" Width="70" />
-                                        <DataGridTextColumn Header="P jus. (mca)" Binding="{Binding PressureDisplay}" IsReadOnly="True" Width="76" />
-                                        <DataGridTextColumn Header="Ø Antigo" Binding="{Binding OriginalDiameterDisplay}" IsReadOnly="True" Width="72" />
-                                        <DataGridTextColumn Header="Ø Calculado" Binding="{Binding DiameterDisplay}" IsReadOnly="True" Width="78" />
-                                        <DataGridTextColumn Header="Ø Editável (mm) ✎" Binding="{Binding DiametroEditavel, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" IsReadOnly="False" Width="110" />
-                                        <DataGridTextColumn Header="Alteração" Binding="{Binding ChangeStatusDisplay}" IsReadOnly="True" Width="110" />
-                                        <DataGridTextColumn Header="O que mudou (V e ΔH)" Binding="{Binding ImpactDisplay}" IsReadOnly="True" Width="210" />
-                                        <DataGridTextColumn Header="Por que foi trocado (Motivo Técnico)" Binding="{Binding ReasonDisplay}" IsReadOnly="True" Width="*" />
+                                        <DataGridTextColumn Header="Tubo / Trecho" Binding="{Binding Name}" IsReadOnly="True" Width="110" MinWidth="110" />
+                                        <DataGridTextColumn Header="ElementId" Binding="{Binding ElementIdsDisplay}" IsReadOnly="True" Width="100" MinWidth="100" />
+                                        <DataGridTextColumn Header="Sistema" Binding="{Binding SystemDisplay}" IsReadOnly="True" Width="150" MinWidth="150" />
+                                        <DataGridTextColumn Header="Ligação" Binding="{Binding ConnectionDisplay}" IsReadOnly="True" Width="220" MinWidth="200" />
+                                        <DataGridTextColumn Header="Comp. (m)" Binding="{Binding LengthDisplay}" IsReadOnly="True" Width="95" MinWidth="90" />
+                                        <DataGridTextColumn Header="Q (L/s)" Binding="{Binding FlowDisplay}" IsReadOnly="True" Width="85" MinWidth="80" />
+                                        <DataGridTextColumn Header="ΣPesos" Binding="{Binding WeightDisplay}" IsReadOnly="True" Width="85" MinWidth="80" />
+                                        <DataGridTextColumn Header="V (m/s)" Binding="{Binding VelocityDisplay}" IsReadOnly="True" Width="85" MinWidth="80" />
+                                        <DataGridTextColumn Header="ΔH (mca)" Binding="{Binding HeadLossDisplay}" IsReadOnly="True" Width="95" MinWidth="90" />
+                                        <DataGridTextColumn Header="P jus. (mca)" Binding="{Binding PressureDisplay}" IsReadOnly="True" Width="110" MinWidth="100" />
+                                        <DataGridTextColumn Header="Ø Antigo" Binding="{Binding OriginalDiameterDisplay}" IsReadOnly="True" Width="95" MinWidth="90" />
+                                        <DataGridTextColumn Header="Ø Calculado" Binding="{Binding DiameterDisplay}" IsReadOnly="True" Width="110" MinWidth="105" />
+                                        <DataGridTextColumn Header="Ø Editável (mm) ✎" Binding="{Binding DiametroEditavel, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" IsReadOnly="False" Width="150" MinWidth="140" />
+                                        <DataGridTextColumn Header="Alteração" Binding="{Binding ChangeStatusDisplay}" IsReadOnly="True" Width="130" MinWidth="120" />
+                                        <DataGridTextColumn Header="O que mudou (V e ΔH)" Binding="{Binding ImpactDisplay}" IsReadOnly="True" Width="270" MinWidth="240" />
+                                        <DataGridTextColumn Header="Por que foi trocado (Motivo Técnico)" Binding="{Binding ReasonDisplay}" IsReadOnly="True" Width="*" MinWidth="360" />
                                     </DataGrid.Columns>
                                 </DataGrid>
                             </StackPanel>
-
-                            
+                                </StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
+                        <TabItem Header="Inspeção e Pressões nos Nós" Style="{StaticResource TabAF}">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,14,4,0">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="1.15*" />
@@ -999,19 +991,73 @@
                                 
                                 <StackPanel Grid.Column="2">
                                     <TextBlock Text="Pressões Disponíveis nos Nós" FontSize="14" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,6" />
-                                    <DataGrid x:Name="ResultadosNosDataGrid" Height="175" AutoGenerateColumns="False" IsReadOnly="True" Background="White" MaxHeight="230" VerticalScrollBarVisibility="Auto">
+                                    <DataGrid CanUserResizeColumns="True" ColumnHeaderHeight="32" RowHeight="28" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E2E8F0" HorizontalScrollBarVisibility="Auto" MinColumnWidth="70" x:Name="ResultadosNosDataGrid" Height="300" AutoGenerateColumns="False" IsReadOnly="True" Background="White" MaxHeight="300" VerticalScrollBarVisibility="Auto">
                                         <DataGrid.Columns>
-                                            <DataGridTextColumn Header="Nó" Binding="{Binding Name}" Width="*" />
-                                            <DataGridTextColumn Header="Tipo" Binding="{Binding TypeLabel}" Width="85" />
-                                            <DataGridTextColumn Header="Cota (m)" Binding="{Binding ElevationDisplay}" Width="65" />
-                                            <DataGridTextColumn Header="C. Piez." Binding="{Binding HeadDisplay}" Width="70" />
-                                            <DataGridTextColumn Header="Pressão (mca)" Binding="{Binding PressureDisplay}" Width="90" />
+                                            <DataGridTextColumn Header="Nó" Binding="{Binding Name}" Width="*" MinWidth="140" />
+                                            <DataGridTextColumn Header="Tipo" Binding="{Binding TypeLabel}" Width="85" MinWidth="85" />
+                                            <DataGridTextColumn Header="Cota (m)" Binding="{Binding ElevationDisplay}" Width="70" MinWidth="70" />
+                                            <DataGridTextColumn Header="C. Piez." Binding="{Binding HeadDisplay}" Width="70" MinWidth="70" />
+                                            <DataGridTextColumn Header="Pressão (mca)" Binding="{Binding PressureDisplay}" Width="90" MinWidth="90" />
                                         </DataGrid.Columns>
                                     </DataGrid>
                                 </StackPanel>
                             </Grid>
-                        
-<Border Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,16,0,0">
+                            </ScrollViewer>
+                        </TabItem>
+                        <TabItem Header="Nós e Trechos (Modelo 3D)" Style="{StaticResource TabAF}">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,14,4,0">
+                            <Grid Margin="0,0,0,16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                
+                                <Border Grid.Column="0" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="14">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,8">
+                                            <TextBlock x:Name="ResumoRedeText" DockPanel.Dock="Right" Text="0 elementos" FontSize="12" FontWeight="SemiBold" Foreground="#F28C38" VerticalAlignment="Center" />
+                                            <TextBlock Text="1. Nós e Reservatórios Lidos do Modelo 3D" FontSize="14" FontWeight="Bold" Foreground="#0F172A" />
+                                        </DockPanel>
+
+                                        <DataGrid CanUserResizeColumns="True" ColumnHeaderHeight="32" RowHeight="28" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E2E8F0" HorizontalScrollBarVisibility="Auto" MinColumnWidth="70" x:Name="NosDataGrid" Height="330" AutoGenerateColumns="False" IsReadOnly="True" Background="White" MaxHeight="330" VerticalScrollBarVisibility="Auto">
+                                            <DataGrid.Columns>
+                                                <DataGridTextColumn Header="Identificação" Binding="{Binding Name}" Width="*" MinWidth="140" />
+                                                <DataGridTextColumn Header="Tipo" Binding="{Binding TypeLabel}" Width="100" MinWidth="100" />
+                                                <DataGridTextColumn Header="Cota (m)" Binding="{Binding ElevationDisplay}" Width="75" MinWidth="75" />
+                                                <DataGridTextColumn Header="Vazão (L/s)" Binding="{Binding DemandDisplay}" Width="80" MinWidth="80" />
+                                                <DataGridTextColumn Header="Peso (ΣP)" Binding="{Binding WeightDisplay}" Width="75" MinWidth="75" />
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+                                    </StackPanel>
+                                </Border>
+
+                                
+                                <Border Grid.Column="2" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="14">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,8">
+                                            <TextBlock x:Name="ResumoTrechosText" DockPanel.Dock="Right" Text="0 trecho(s)" FontSize="12" FontWeight="SemiBold" Foreground="#F28C38" VerticalAlignment="Center" />
+                                            <TextBlock Text="2. Trechos de Tubulação Lidos do Modelo 3D" FontSize="14" FontWeight="Bold" Foreground="#0F172A" />
+                                        </DockPanel>
+
+                                        <DataGrid CanUserResizeColumns="True" ColumnHeaderHeight="32" RowHeight="28" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E2E8F0" HorizontalScrollBarVisibility="Auto" MinColumnWidth="70" x:Name="TrechosDataGrid" Height="330" AutoGenerateColumns="False" IsReadOnly="True" Background="White" MaxHeight="330" VerticalScrollBarVisibility="Auto">
+                                            <DataGrid.Columns>
+                                                <DataGridTextColumn Header="Trecho" Binding="{Binding Name}" Width="85" MinWidth="85" />
+                                                <DataGridTextColumn Header="Ligação (Montante → Jusante)" Binding="{Binding ConnectionDisplay}" Width="*" MinWidth="140" />
+                                                <DataGridTextColumn Header="Comp. (m)" Binding="{Binding LengthDisplay}" Width="75" MinWidth="75" />
+                                                <DataGridTextColumn Header="Ø (mm)" Binding="{Binding DiameterDisplay}" Width="70" MinWidth="70" />
+                                                <DataGridTextColumn Header="K" Binding="{Binding KDisplay}" Width="70" MinWidth="70" />
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                            </ScrollViewer>
+                        </TabItem>
+                        <TabItem Header="Reservatórios, Recalque e Bombas" Style="{StaticResource TabAF}">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,14,4,0">
+<Border Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,0">
                                 <StackPanel>
                                     <TextBlock Text="RESERVATÓRIOS (INFERIOR / SUPERIOR), RECALQUE, AMT E BOMBAS (ABNT NBR 5626)" FontSize="12" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,4" />
                                     <TextBlock Text="Dimensiona reserva potável e de incêndio (RTI), tubulações de sucção e recalque (Bresse / Hazen-Williams), Altura Manométrica Total (AMT), NPSH e seleção de bombas (1+1)." FontSize="11.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,12" />
@@ -1118,7 +1164,9 @@
                                     </Border>
                                 </StackPanel>
                             </Border>
-</StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
+                    </TabControl>
                     </ScrollViewer>
                 </DockPanel>
 
