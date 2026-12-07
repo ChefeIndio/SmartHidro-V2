@@ -341,8 +341,13 @@ namespace BahrHidro.Revit
             var plan = AutoRoutingSerializer.DeserializePlan(planJson)
                        ?? throw new InvalidOperationException("JSON do plano de traçado inválido ou vazio.");
 
-            if (plan.Segments.Count == 0)
+            if (plan.Segments == null || plan.Segments.Count == 0)
                 throw new InvalidOperationException("O plano de traçado não contém segmentos para criar no 3D.");
+
+            // Resposta da IA é texto livre: confere tudo ANTES de criar qualquer tubo (nada é gravado se houver erro).
+            var errosDoPlano = global::BahrHidro.Core.Routing.ValidadorPlanoIa.Validar(plan);
+            if (errosDoPlano.Count > 0)
+                throw new InvalidOperationException("O plano de traçado foi recusado; nenhum tubo foi criado:\n• " + string.Join("\n• ", errosDoPlano));
 
             Level? baseLevel = new FilteredElementCollector(doc)
                 .OfClass(typeof(Level))
@@ -350,7 +355,19 @@ namespace BahrHidro.Revit
                 .OrderBy(l => l.Elevation)
                 .FirstOrDefault() ?? throw new InvalidOperationException("Nenhum nível encontrado no projeto.");
 
-            PipeType? pipeType = global::BahrHidro.Revit.PipeRoutingProfileService.ObterOuPrepararPipeType(doc, "AguaFria") ?? throw new InvalidOperationException("Nenhum tipo de tubulação (PipeType) carregado no template.");
+            // Um tipo de tubo por sistema (mesmo serviço do traçado normal): água fria, água quente e esgoto/ventilação não se misturam.
+            var tiposDeTubo = new Dictionary<string, PipeType>(StringComparer.OrdinalIgnoreCase);
+            PipeType TipoDeTuboDoSistema(string classificacao)
+            {
+                string perfil = global::BahrHidro.Core.Routing.ValidadorPlanoIa.PerfilDeTubo(classificacao);
+                if (!tiposDeTubo.TryGetValue(perfil, out var tipo))
+                {
+                    tipo = global::BahrHidro.Revit.PipeRoutingProfileService.ObterOuPrepararPipeType(doc, perfil)
+                           ?? throw new InvalidOperationException($"Nenhum tipo de tubulação (PipeType) pronto no projeto para o sistema '{perfil}'. Carregue a família e configure as Preferências de Roteamento.");
+                    tiposDeTubo[perfil] = tipo;
+                }
+                return tipo;
+            }
 
             var sysTypes = new FilteredElementCollector(doc)
                 .OfClass(typeof(PipingSystemType))
@@ -371,7 +388,8 @@ namespace BahrHidro.Revit
                     if (seg.WaypointsMeters.Count < 2) continue;
 
                     PipingSystemType sysType = MatchSystemType(sysTypes, seg.SystemClassification);
-                    double diaFt = UnitUtils.ConvertToInternalUnits(seg.DiameterMm > 0 ? seg.DiameterMm : 25.0, UnitTypeId.Millimeters);
+                    PipeType pipeType = TipoDeTuboDoSistema(seg.SystemClassification);
+                    double diaFt = UnitUtils.ConvertToInternalUnits(seg.DiameterMm, UnitTypeId.Millimeters);
                     var segPipes = new List<Pipe>();
 
                     for (int i = 0; i < seg.WaypointsMeters.Count - 1; i++)

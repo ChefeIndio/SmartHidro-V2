@@ -6,6 +6,7 @@ using Autodesk.Revit.DB.Plumbing;
 using Autodesk.Revit.UI;
 using Autodesk.Revit.UI.Selection;
 using BahrHidro.Core.Routing;
+using BahrHidro.Revit.Services;
 
 namespace BahrHidro.Revit
 {
@@ -157,16 +158,10 @@ namespace BahrHidro.Revit
             if (elementosAlvo.Count == 0)
                 return "Nenhum aparelho válido encontrado para gerar o traçado 3D.";
 
-            // 2. Localizar PipeType com Preferências de Roteamento (joelho/tê) válidas
-            var pipeTypes = new FilteredElementCollector(doc)
-                .OfClass(typeof(PipeType))
-                .Cast<PipeType>()
-                .ToList();
-
-            var pipeType = global::BahrHidro.Revit.PipeRoutingProfileService.ObterOuPrepararPipeType(doc, "AguaFria") ?? pipeTypes.FirstOrDefault();
-
+            // 2. MODO EXCLUSIVO: exige o PipeType oficial (Soldável) da biblioteca carregada. Sem fallback para Default/Standard/genéricos.
+            var pipeType = ResolucaoTemplateRevit.ObterPipeTypeAguaFriaExclusivo(doc, out string? erroPipeType);
             if (pipeType == null)
-                return "Nenhum Tipo de Tubo (PipeType) encontrado no template. Carregue uma família de tubo PVC antes de gerar o traçado.";
+                return erroPipeType ?? CarregadorBibliotecaFabricante.MensagemCarregarBiblioteca;
 
             var coldSys = new FilteredElementCollector(doc)
                 .OfClass(typeof(PipingSystemType))
@@ -399,6 +394,7 @@ namespace BahrHidro.Revit
                 }
             }
 
+            GarantirDetalheFinoVistas3D(doc);
             tx.ConfirmarOuFalhar();
 
             return
@@ -409,6 +405,24 @@ namespace BahrHidro.Revit
                 $"• Trechos de tubo criados no eixo da parede: {tubosCriados}\n" +
                 $"• Conexões (Joelhos/Tês) aplicadas: {conexoesCriadas}" +
                 (semNivel > 0 ? $"\n\n⚠ {semNivel} elemento(s) sem pavimento identificável foram ignorados." : "");
+        }
+
+        /// <summary>Vistas 3D do SmartHidro (e a vista 3D ativa) em ViewDetailLevel.Fine, evitando tubos deformados/linhas. Dentro da transação.</summary>
+        private static void GarantirDetalheFinoVistas3D(Document doc)
+        {
+            try
+            {
+                var vistas = new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View3D>()
+                    .Where(v => !v.IsTemplate && v.Name.StartsWith("Smart Hidro", StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                if (doc.ActiveView is View3D ativa && !ativa.IsTemplate && !vistas.Any(v => v.Id == ativa.Id)) vistas.Add(ativa);
+                foreach (var v in vistas)
+                {
+                    try { if (v.DetailLevel != ViewDetailLevel.Fine) v.DetailLevel = ViewDetailLevel.Fine; }
+                    catch (System.Exception exV) { RelatorioOperacao.Registrar(exV); }
+                }
+            }
+            catch (System.Exception ex) { RelatorioOperacao.Registrar(ex); }
         }
 
         private static List<(string Chave, Line LinhaXY)> ColetarCurvasParedes(Document doc)

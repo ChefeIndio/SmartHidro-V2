@@ -26,6 +26,10 @@
     <None Update="BahrHidro.addin">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- Bibliotecas de fabricante (.rvt): copiadas para a saida mantendo a subpasta Familias\ -->
+    <None Include="..\Familias\**\*" Link="Familias\%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
 </Project>

@@ -126,7 +126,7 @@ Sua tarefa é receber um JSON contendo as coordenadas reais (em metros) dos apar
 
 Regras obrigatórias de engenharia e geometria:
 1. Utilize APENAS traçados ortogonais (mudanças de direção em 90 graus alinhadas aos eixos X, Y ou Z) para garantir conexão física limpa com cotovelos no Revit.
-2. Nunca gere segmentos com comprimento menor que 0,05 m (5 cm) entre waypoints consecutivos.
+2. Nunca gere segmentos com comprimento menor que 0,15 m (15 cm) entre waypoints consecutivos: o Revit recusa trechos mais curtos entre conexões.
 3. Para Água Fria: utilize "systemClassification": "Água Fria", "diameterMm": 25.0 (ou 32.0 para barrilete/alimentador principal), "slopePercent": 0.0, mantendo cota horizontal compatível com os pontos de consumo (ex.: Z = 0,60 m para lavatório/bacia e Z = 2,10 m para chuveiro).
 4. Para Água Quente: utilize "systemClassification": "Água Quente", "diameterMm": 22.0 (ou 25.0), "slopePercent": 0.0, conectando apenas pontos que possuam conector de água quente (chuveiro, lavatório, pia).
 5. Para Esgoto Sanitário: utilize "systemClassification": "Esgoto Sanitário", "diameterMm": 100.0 para bacia sanitária (slopePercent: 1.0) e "diameterMm": 50.0 ou 40.0 para lavatório, chuveiro e pia (slopePercent: 2.0), direcionando com declividade descendente até a prumada de esgoto.

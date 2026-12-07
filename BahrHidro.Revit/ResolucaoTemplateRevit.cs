@@ -45,8 +45,18 @@ namespace BahrHidro.Revit
 
         public static (ElementId PipeTypeId, ElementId SystemTypeId) Resolver(Document doc, long pipeTypeId, long systemTypeId, DisciplinaHidraulica disciplina, List<string> logs, double diametroMm = 0)
         {
-            var tubos = new FilteredElementCollector(doc).OfClass(typeof(PipeType)).Cast<PipeType>()
-                .Select(t => new TipoTuboTemplate(t.Id.Value, t.Name, SeguroPronto(t))).ToList();
+            bool aguaFria = disciplina == DisciplinaHidraulica.AguaFria;
+            IEnumerable<PipeType> tiposTubo = new FilteredElementCollector(doc).OfClass(typeof(PipeType)).Cast<PipeType>();
+            if (aguaFria)
+            {
+                // MODO EXCLUSIVO: Água Fria só aceita o PipeType oficial (Soldável) da biblioteca carregada.
+                // Sem fallback para tubos genéricos (Default/Standard/Roscável): se não estiver no projeto, orienta carregar a biblioteca.
+                var oficial = CarregadorBibliotecaFabricante.LocalizarPipeTypeOficial(doc, null);
+                if (oficial == null) throw new InvalidOperationException(CarregadorBibliotecaFabricante.MensagemCarregarBiblioteca);
+                tiposTubo = new[] { oficial };
+                if (pipeTypeId != oficial.Id.Value) pipeTypeId = 0;
+            }
+            var tubos = tiposTubo.Select(t => new TipoTuboTemplate(t.Id.Value, t.Name, SeguroPronto(t))).ToList();
             var sistemas = new FilteredElementCollector(doc).OfClass(typeof(PipingSystemType)).Cast<PipingSystemType>()
                 .Select(s => new TipoSistemaTemplate(s.Id.Value, s.Name, Classe(s.SystemClassification))).ToList();
 
@@ -70,9 +80,9 @@ namespace BahrHidro.Revit
             // Valida (com a sonda do Revit) que joelho e tê entram neste diâmetro; duplica o Default e vincula peças quando preciso.
             if (diametroMm > 0 && doc.GetElement(tuboId) is PipeType pt)
             {
-                var prep = PipeRoutingProfileService.GarantirConexoes(doc, pt, r.DuplicarBase, sistemaId, diametroMm, logs);
+                var prep = PipeRoutingProfileService.GarantirConexoes(doc, pt, r.DuplicarBase && !aguaFria, sistemaId, diametroMm, logs);
                 if (!prep.Ok) throw new InvalidOperationException(prep.Mensagem);
-                if (prep.Tipo != null && prep.Tipo.Id != tuboId)
+                if (!aguaFria && prep.Tipo != null && prep.Tipo.Id != tuboId)   // Água Fria: nunca troca o tipo oficial por um criado
                 {
                     tuboId = prep.Tipo.Id;
                     RelatorioOperacao.RegistrarAviso($"Foi criado e usado o tipo de tubo '{prep.Tipo.Name}' (joelho e tê validados em Ø {diametroMm:F0} mm).");
@@ -82,6 +92,13 @@ namespace BahrHidro.Revit
                 PipeRoutingProfileService.ConfigurarPreferenciasComSeguranca(doc, pt2);
             return (tuboId, sistemaId);
         }
+
+        /// <summary>
+        /// Modo exclusivo da Água Fria: devolve o PipeType oficial (pronto para rotear) da biblioteca carregada, ou null com a
+        /// mensagem orientando clicar em "Carregar Biblioteca". Não aceita Default/Standard/Roscável.
+        /// </summary>
+        public static PipeType? ObterPipeTypeAguaFriaExclusivo(Document doc, out string? erro) =>
+            CarregadorBibliotecaFabricante.ObterPipeTypeOficialPronto(doc, out erro);
 
         private static bool SeguroPronto(PipeType t)
         {

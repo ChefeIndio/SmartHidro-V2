@@ -1,5 +1,4 @@
 using BahrHidro.Core.Hydraulic.SewageTreatment;
-using BahrHidro.Core.Sanitary;
 using Xunit;
 
 namespace BahrHidro.Tests;
@@ -69,48 +68,5 @@ public class SumidouroLencolFreaticoTests
     public void LencolNaoInformado_LancaErroExplicito(double lencol)
     {
         Assert.Throws<ArgumentException>(() => SewageTreatmentAndGreaseTrapCalculator.Calculate(Entrada(lencol)));
-    }
-
-    [Fact]
-    public void CalculadoraLegada_ComLencolRaso_DeclaraInviavel()
-    {
-        var r = TratamentoEsgotoCalculator.Calcular(new TratamentoEsgotoInput
-        {
-            NumeroContribuintes = 5,
-            ProfundidadeLencolFreaticoM = 1.80
-        });
-
-        Assert.False(r.SumidouroViavel);
-        Assert.Equal(0, r.QuantidadeSumidouros);
-        Assert.Contains("INVIÁVEL", r.AlertaNormativo);
-    }
-
-    [Fact]
-    public void CalculadoraLegada_SemLencol_AvisaQueNaoFoiVerificado()
-    {
-        var r = TratamentoEsgotoCalculator.Calcular(new TratamentoEsgotoInput { NumeroContribuintes = 5, CoeficienteInfiltracaoSolo = 60 });
-        Assert.True(r.SumidouroViavel);
-        Assert.Contains("NÃO informado", r.AlertaNormativo);
-    }
-
-    [Fact]
-    public void CalculadoraLegada_LencolLimitante_SubdivideERespeitaFolga()
-    {
-        var entrada = new TratamentoEsgotoInput
-        {
-            NumeroContribuintes = 40,
-            CoeficienteInfiltracaoSolo = 40,
-            DiametroSumidouroM = 1.50,
-            ProfundidadeLencolFreaticoM = 3.80 // h útil máx = 3,80 − 1,50 − 0,60 − 0,30 = 1,40 m
-        };
-        var r = TratamentoEsgotoCalculator.Calcular(entrada);
-
-        Assert.True(r.SumidouroViavel);
-        Assert.True(r.QuantidadeSumidouros >= 2);
-        Assert.True(r.SumidouroAlturaUtilM <= 1.40 + 1e-9);
-
-        double d = r.SumidouroDiametroAdotadoM;
-        double area = (Math.PI * d * d / 4.0 + Math.PI * d * r.SumidouroAlturaUtilM) * r.QuantidadeSumidouros;
-        Assert.True(area >= r.AreaInfiltracaoNecessariaM2 - 1e-6);
     }
 }

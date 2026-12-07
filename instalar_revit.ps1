@@ -59,6 +59,17 @@ if (Test-Path $PastaDestino) { Remove-Item $PastaDestino -Recurse -Force }
 New-Item -ItemType Directory -Path $PastaDestino -Force | Out-Null
 Copy-Item -Path "$($DllOrigem.DirectoryName)\*" -Destination $PastaDestino -Recurse -Force
 
+# 3b. Bibliotecas de fabricante (Familias\<Sistema> - <Fabricante>\*.rvt): garante a copia para o destino do add-in
+$FamiliasOrigem = Join-Path $PSScriptRoot "Familias"
+if (Test-Path $FamiliasOrigem) {
+    $FamiliasDestino = Join-Path $PastaDestino "Familias"
+    New-Item -ItemType Directory -Path $FamiliasDestino -Force | Out-Null
+    Copy-Item -Path "$FamiliasOrigem\*" -Destination $FamiliasDestino -Recurse -Force
+    Write-Host "Familias copiadas para: $FamiliasDestino" -ForegroundColor Gray
+} else {
+    Write-Host "[AVISO] Pasta 'Familias' nao encontrada na raiz do repositorio; 'Carregar Biblioteca' ficara sem opcoes." -ForegroundColor Yellow
+}
+
 # 4. Grava o BahrHidro.addin com caminho em texto puro ([string])
 [xml]$XmlAddin = Get-Content -Path ".\BahrHidro.Revit\BahrHidro.addin" -Raw -Encoding UTF8
 $CaminhoDll = [string](Join-Path $PastaDestino "BahrHidro.Revit.dll")

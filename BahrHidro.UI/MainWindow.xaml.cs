@@ -138,6 +138,8 @@ SewerItemsControl.ItemsSource = _sewerFixtures;
                 BtnImportarInicioRevit.Visibility = Visibility.Visible;
                 HeaderActionsTracado3D.Visibility = Visibility.Visible;
                 HeaderActionsAguaFria.Visibility = Visibility.Visible;
+                await AtualizarBibliotecasAguaFriaAsync();
+                await AtualizarFormasAprendidasAsync();
                 await CarregarOpcoesTemplateTracado();
                 HeaderActionsAguaQuente.Visibility = Visibility.Visible;
                 HeaderActionsReservatorios.Visibility = Visibility.Visible;
@@ -3298,6 +3300,187 @@ VerificarPressaoEstaticaMaximaVrp();
             if (_ignorandoTrocaSubRede || _revitBridge == null || SubRedeComboBox == null || SubRedeComboBox.SelectedIndex < 0)
                 return;
             await RecarregarSubRedeInternoAsync();
+        }
+
+        // ---------------------------------------------------------------- Água Fria: bibliotecas de fabricante (pasta Familias\)
+        private async Task AtualizarBibliotecasAguaFriaAsync()
+        {
+            if (_revitBridge == null || CmbBibliotecaAguaFria == null) return;
+            try
+            {
+                var bibliotecas = await _revitBridge.ListarBibliotecasAguaFria();
+                string? anterior = CmbBibliotecaAguaFria.SelectedItem as string;
+                CmbBibliotecaAguaFria.ItemsSource = bibliotecas;
+                CmbBibliotecaAguaFria.SelectedItem = anterior != null && bibliotecas.Contains(anterior) ? anterior : bibliotecas.FirstOrDefault();
+                BtnCarregarBibliotecaAguaFria.IsEnabled = bibliotecas.Count > 0;
+                if (bibliotecas.Count == 0)
+                    TxtStatusBibliotecaAguaFria.Text = "Nenhuma biblioteca encontrada na pasta Familias\\ (padrão: Agua Fria - Fabricante).";
+            }
+            catch (Exception ex)
+            {
+                TxtStatusBibliotecaAguaFria.Text = "Não foi possível listar as bibliotecas: " + ex.Message;
+            }
+        }
+
+        private async void CarregarBibliotecaAguaFria_Click(object sender, RoutedEventArgs e)
+        {
+            if (_revitBridge == null) return;
+            if (CmbBibliotecaAguaFria.SelectedItem is not string nome || string.IsNullOrWhiteSpace(nome))
+            {
+                TxtStatusBibliotecaAguaFria.Text = "Selecione uma biblioteca.";
+                return;
+            }
+
+            BtnCarregarBibliotecaAguaFria.IsEnabled = false;
+            TxtStatusBibliotecaAguaFria.Foreground = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B));
+            TxtStatusBibliotecaAguaFria.Text = "Carregando biblioteca...";
+            try
+            {
+                var r = await _revitBridge.CarregarBibliotecaAguaFria(nome);
+                if (r.Sucesso)
+                {
+                    TxtStatusBibliotecaAguaFria.Foreground = new SolidColorBrush(Color.FromRgb(0x15, 0x80, 0x3D));
+                    TxtStatusBibliotecaAguaFria.Text = $"✅ Biblioteca carregada: {r.Biblioteca} — {r.NomePipeType} | {r.NomeJoelhoLR}";
+                }
+                else
+                {
+                    TxtStatusBibliotecaAguaFria.Foreground = new SolidColorBrush(Color.FromRgb(0xB9, 0x1C, 0x1C));
+                    TxtStatusBibliotecaAguaFria.Text = "❌ " + r.Mensagem;
+                }
+            }
+            catch (Exception ex)
+            {
+                TxtStatusBibliotecaAguaFria.Foreground = new SolidColorBrush(Color.FromRgb(0xB9, 0x1C, 0x1C));
+                TxtStatusBibliotecaAguaFria.Text = "❌ Falha ao carregar a biblioteca: " + ex.Message;
+            }
+            finally
+            {
+                BtnCarregarBibliotecaAguaFria.IsEnabled = true;
+            }
+        }
+
+        // ---------------------------------------------------------------- Água Fria: reconhecimento geométrico e memória de formas
+        private string FonteReconhecimentoSelecionada() =>
+            ChkDwgExterno.IsChecked == true ? "DwgExterno" : ((CmbFonteReconhecimento.SelectedItem as ComboBoxItem)?.Tag as string ?? "Auto");
+
+        private string? CaminhoDwgExternoSelecionado() =>
+            ChkDwgExterno.IsChecked == true && !string.IsNullOrWhiteSpace(TxtDwgExterno.Text) ? TxtDwgExterno.Text : null;
+
+        private void ChkDwgExterno_Click(object sender, RoutedEventArgs e)
+        {
+            bool usar = ChkDwgExterno.IsChecked == true;
+            TxtDwgExterno.IsEnabled = usar;
+            BtnEscolherDwgExterno.IsEnabled = usar;
+            CmbFonteReconhecimento.IsEnabled = !usar;
+        }
+
+        private void BtnEscolherDwgExterno_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Desenho DWG (*.dwg)|*.dwg", Title = "Selecione o DWG externo" };
+            if (dlg.ShowDialog() == true) TxtDwgExterno.Text = dlg.FileName;
+        }
+
+        private void MostrarMensagemReconhecimento(string mensagem, bool sucesso)
+        {
+            TxtMensagemReconhecimentoAguaFria.Text = mensagem;
+            TxtMensagemReconhecimentoAguaFria.Foreground = new SolidColorBrush(sucesso ? Color.FromRgb(0x14, 0x53, 0x2D) : Color.FromRgb(0x9A, 0x34, 0x12));
+            TxtMensagemReconhecimentoAguaFria.Visibility = Visibility.Visible;
+        }
+
+        private string TipoFormaSelecionado() => (CmbTipoFormaEnsinar.Text ?? "").Trim();
+
+        private void DefinirBotoesReconhecimento(bool habilitado)
+        {
+            BtnEnsinarFormaAguaFria.IsEnabled = habilitado;
+            BtnEnsinarLinhasSelecionadas.IsEnabled = habilitado;
+            BtnDetectarInserirBocais.IsEnabled = habilitado;
+        }
+
+        private async void EnsinarLinhasSelecionadas_Click(object sender, RoutedEventArgs e)
+        {
+            if (_revitBridge == null) return;
+            string nome = (CmbNomeFormaEnsinar.Text ?? "").Trim();
+            if (nome.Length == 0) { MostrarMensagemReconhecimento("Informe o nome da forma (ex.: Lavatório) antes de clicar em \"Ensinar Linhas Selecionadas\".", false); return; }
+
+            DefinirBotoesReconhecimento(false);
+            MostrarMensagemReconhecimento("Usando a seleção atual do Revit. Se não houver elementos selecionados (ou for um DWG), aponte as linhas/arcos da forma no Revit e clique em Concluir.", true);
+            try
+            {
+                var r = await _revitBridge.EnsinarLinhasSelecionadasAguaFria(nome, TipoFormaSelecionado());
+                MostrarMensagemReconhecimento(r.Mensagem, r.Sucesso);
+                await AtualizarFormasAprendidasAsync();
+            }
+            catch (Exception ex) { MostrarMensagemReconhecimento("Falha ao ensinar as linhas selecionadas: " + ex.Message, false); }
+            finally { DefinirBotoesReconhecimento(true); }
+        }
+
+        // ---------------------------------------------------------------- aba "Formas Aprendidas (Bocais)" -> janela grande de revisão
+        private JanelaRevisaoFormasWindow? _janelaRevisaoFormas;
+
+        private async Task AtualizarFormasAprendidasAsync()
+        {
+            if (_revitBridge == null || TxtResumoFormasAprendidas == null) return;
+            try
+            {
+                var formas = await _revitBridge.ListarFormasAprendidasAguaFria();
+                int validadas = formas.Count(f => f.Validada);
+                TxtResumoFormasAprendidas.Text = formas.Count == 0
+                    ? "Memória vazia: use \"Ensinar por Clique\" ou \"Ensinar Linhas Selecionadas\"."
+                    : $"{formas.Count} forma(s) na memória, {validadas} validada(s).";
+            }
+            catch (Exception ex) { TxtResumoFormasAprendidas.Text = "Não foi possível ler a memória de formas: " + ex.Message; }
+        }
+
+        private void AbrirJanelaRevisaoFormas_Click(object sender, RoutedEventArgs e)
+        {
+            if (_revitBridge == null) return;
+            if (_janelaRevisaoFormas != null)
+            {
+                if (_janelaRevisaoFormas.WindowState == WindowState.Minimized) _janelaRevisaoFormas.WindowState = WindowState.Normal;
+                _janelaRevisaoFormas.Activate();
+                return;
+            }
+            var janela = new JanelaRevisaoFormasWindow(_revitBridge, FonteReconhecimentoSelecionada(), CaminhoDwgExternoSelecionado()) { Owner = this };
+            janela.Closed += async (_, _) => { _janelaRevisaoFormas = null; await AtualizarFormasAprendidasAsync(); };
+            _janelaRevisaoFormas = janela;
+            janela.Show();   // não modal: o Revit precisa continuar utilizável para apontar formas e linhas
+        }
+
+        private async void EnsinarFormaAguaFria_Click(object sender, RoutedEventArgs e)
+        {
+            if (_revitBridge == null) return;
+            string nome = (CmbNomeFormaEnsinar.Text ?? "").Trim();
+            if (nome.Length == 0) { MostrarMensagemReconhecimento("Informe o nome da forma (ex.: Lavatório) antes de clicar em \"Ensinar Forma\".", false); return; }
+            if (ChkDwgExterno.IsChecked == true && CaminhoDwgExternoSelecionado() == null)
+            { MostrarMensagemReconhecimento("Escolha o arquivo DWG externo (botão Procurar...) ou desmarque \"Usar DWG externo\".", false); return; }
+
+            DefinirBotoesReconhecimento(false);
+            MostrarMensagemReconhecimento("Lendo as fontes... depois clique, no Revit, sobre a forma a ensinar (ESC cancela).", true);
+            try
+            {
+                var r = await _revitBridge.EnsinarFormaAguaFria(nome, TipoFormaSelecionado(), FonteReconhecimentoSelecionada(), CaminhoDwgExternoSelecionado());
+                MostrarMensagemReconhecimento(r.Mensagem, r.Sucesso);
+                await AtualizarFormasAprendidasAsync();
+            }
+            catch (Exception ex) { MostrarMensagemReconhecimento("Falha ao ensinar a forma: " + ex.Message, false); }
+            finally { DefinirBotoesReconhecimento(true); }
+        }
+
+        private async void DetectarInserirBocais_Click(object sender, RoutedEventArgs e)
+        {
+            if (_revitBridge == null) return;
+            if (ChkDwgExterno.IsChecked == true && CaminhoDwgExternoSelecionado() == null)
+            { MostrarMensagemReconhecimento("Escolha o arquivo DWG externo (botão Procurar...) ou desmarque \"Usar DWG externo\".", false); return; }
+
+            DefinirBotoesReconhecimento(false);
+            MostrarMensagemReconhecimento("Lendo as fontes e reconhecendo formas...", true);
+            try
+            {
+                var r = await _revitBridge.DetectarEInserirBocaisAguaFria(FonteReconhecimentoSelecionada(), CaminhoDwgExternoSelecionado());
+                MostrarMensagemReconhecimento(r.Mensagem, r.Sucesso);
+            }
+            catch (Exception ex) { MostrarMensagemReconhecimento("Falha ao detectar/inserir bocais: " + ex.Message, false); }
+            finally { DefinirBotoesReconhecimento(true); }
         }
 
         private async void RecarregarSubRede_Click(object sender, RoutedEventArgs e)

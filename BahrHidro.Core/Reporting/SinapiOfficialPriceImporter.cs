@@ -129,7 +129,7 @@ namespace BahrHidro.Core.Reporting
 
                         if (TryReadExcelCellPrice(ws.Cell(r, priceCol), out decimal price) && price > 0m)
                         {
-                            prices[normCode] = Math.Round(price, 2);
+                            prices[normCode] = Math.Round(price, 2, MidpointRounding.AwayFromZero);
                         }
                     }
                 }
@@ -154,7 +154,7 @@ namespace BahrHidro.Core.Reporting
                         {
                             if (TryReadExcelCellPrice(ws.Cell(r, c), out decimal price) && price > 0m)
                             {
-                                prices[normCode] = Math.Round(price, 2);
+                                prices[normCode] = Math.Round(price, 2, MidpointRounding.AwayFromZero);
                                 break;
                             }
                         }
@@ -242,7 +242,7 @@ namespace BahrHidro.Core.Reporting
 
                     if (TryParseBrazilianDecimal(cols[priceCol], out decimal price) && price > 0m)
                     {
-                        prices[normCode] = Math.Round(price, 2);
+                        prices[normCode] = Math.Round(price, 2, MidpointRounding.AwayFromZero);
                     }
                 }
             }
@@ -271,7 +271,7 @@ namespace BahrHidro.Core.Reporting
                     {
                         if (TryParseBrazilianDecimal(cols[c], out decimal price) && price > 0m)
                         {
-                            prices[normCode] = Math.Round(price, 2);
+                            prices[normCode] = Math.Round(price, 2, MidpointRounding.AwayFromZero);
                             break;
                         }
                     }
@@ -309,9 +309,17 @@ namespace BahrHidro.Core.Reporting
 
             string cleaned = raw.Replace("R$", "", StringComparison.OrdinalIgnoreCase).Trim();
             if (cleaned.Contains(',') && cleaned.Contains('.'))
-                cleaned = cleaned.Replace(".", "").Replace(',', '.');
+            {
+                // O separador que aparece por ÚLTIMO é o decimal: "1.234,56" (BR) ou "1,234.56" (US).
+                if (cleaned.LastIndexOf(',') > cleaned.LastIndexOf('.'))
+                    cleaned = cleaned.Replace(".", "").Replace(',', '.');
+                else
+                    cleaned = cleaned.Replace(",", "");
+            }
             else if (cleaned.Contains(','))
                 cleaned = cleaned.Replace(',', '.');
+            else if (cleaned.Contains('.') && Regex.IsMatch(cleaned, @"^[1-9]\d{0,2}(\.\d{3})+$"))
+                cleaned = cleaned.Replace(".", "");   // "1.234" / "12.345.678": pontos de milhar, não decimal
 
             return decimal.TryParse(cleaned, NumberStyles.Number, CultureInfo.InvariantCulture, out result);
         }

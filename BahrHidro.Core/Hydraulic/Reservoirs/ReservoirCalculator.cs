@@ -36,16 +36,18 @@ namespace BahrHidro.Core.Hydraulic.Reservoirs
                 throw new ArgumentException("A percentagem da cisterna deve estar entre 0 e 1.");
 
             // 1. Determina o consumo per capita (Litros/Pessoa/Dia) baseado em dados normativos típicos
-            double perCapitaConsumption = category switch
+            // Tabela única em ReservoirAndPumpingCalculator (antes: Hospital 300 L aqui e 250 L lá, para o mesmo prédio).
+            var tipologia = category switch
             {
-                BuildingCategory.Residencia => 150,
-                BuildingCategory.Apartamento => 200,
-                BuildingCategory.Escritorio => 50,
-                BuildingCategory.Hotel => 250,
-                BuildingCategory.Hospital => 300,
-                BuildingCategory.Escola => 50,
-                _ => 150
+                BuildingCategory.Residencia => Pumping.ReservoirBuildingTypology.ResidencialUnifamiliar,
+                BuildingCategory.Apartamento => Pumping.ReservoirBuildingTypology.ResidencialMultifamiliar,
+                BuildingCategory.Escritorio => Pumping.ReservoirBuildingTypology.ComercialEscritorio,
+                BuildingCategory.Hotel => Pumping.ReservoirBuildingTypology.HotelPousada,
+                BuildingCategory.Hospital => Pumping.ReservoirBuildingTypology.Hospital,
+                BuildingCategory.Escola => Pumping.ReservoirBuildingTypology.EscolaExternato,
+                _ => Pumping.ReservoirBuildingTypology.ResidencialUnifamiliar
             };
+            double perCapitaConsumption = Pumping.ReservoirAndPumpingCalculator.LitrosPorPessoaDia(tipologia);
 
             // 2. Cálculo do Consumo Diário e Volume Total Necessário
             double dailyConsumption = population * perCapitaConsumption;

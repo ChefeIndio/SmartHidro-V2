@@ -1,30 +1,27 @@
 using System;
-using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading.Tasks;
 
 namespace BahrHidro.UI
 {
+    /// <summary>Gravado pelo instalador (AtualizarSmartHidro.exe) em %APPDATA%\BahrHidro\version_state.json.</summary>
     public sealed class LocalVersionState
     {
-        public string InstalledSha { get; set; } = string.Empty;
+        public string InstalledSha256 { get; set; } = string.Empty;
         public string InstalledDate { get; set; } = string.Empty;
-        public string RepoLocalPath { get; set; } = string.Empty;
     }
 
     public sealed record GitHubUpdateCheckResult(
         bool UpdateAvailable,
-        string LatestShaShort,
         string LatestDateFormatted,
-        string CommitMessage,
         string StatusSummary);
 
     public static class GitHubUpdateService
     {
-        private const string GitHubCommitApiUrl = "https://api.github.com/repos/ChefeIndio/SmartHidro-V2/commits/main";
-        private const string GitHubRepoWebUrl = "https://github.com/ChefeIndio/SmartHidro-V2";
+        private const string GitHubLatestReleaseApiUrl = "https://api.github.com/repos/ChefeIndio/SmartHidro-V2/releases/latest";
 
         private static readonly HttpClient Http = CreateHttpClient();
 
@@ -59,106 +56,54 @@ namespace BahrHidro.UI
                     if (state != null) return state;
                 }
             }
-            catch (Exception exLog) { BahrHidro.Core.Diagnostics.LogLocal.Registrar(exLog, "GitHubUpdateService.cs:62"); }
+            catch (Exception exLog) { BahrHidro.Core.Diagnostics.LogLocal.Registrar(exLog, "GitHubUpdateService.LoadLocalState"); }
             return new LocalVersionState();
         }
 
+        /// <summary>
+        /// A tag da release é sempre "latest" (não muda), então a versão é identificada pelo SHA-256 do pacote:
+        /// compara o que o instalador gravou com o arquivo .zip.sha256 publicado na última release.
+        /// </summary>
         public static async Task<GitHubUpdateCheckResult> CheckForUpdatesAsync()
         {
             var local = LoadLocalState();
 
-            using var response = await Http.GetAsync(GitHubCommitApiUrl);
+            using var response = await Http.GetAsync(GitHubLatestReleaseApiUrl);
             response.EnsureSuccessStatusCode();
 
-            string json = await response.Content.ReadAsStringAsync();
-            using var doc = JsonDocument.Parse(json);
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             var root = doc.RootElement;
 
-            string fullSha = root.TryGetProperty("sha", out var shaProp) ? (shaProp.GetString() ?? "") : "";
-            string shortSha = fullSha.Length >= 7 ? fullSha[..7] : fullSha;
+            string dateFormatted = "";
+            if (root.TryGetProperty("published_at", out var pub) && DateTimeOffset.TryParse(pub.GetString(), out var dto))
+                dateFormatted = dto.ToLocalTime().ToString("dd/MM/yyyy HH:mm");
 
-            string message = "Atualização disponível";
-            string dateFormatted = DateTime.Now.ToString("dd/MM/yyyy HH:mm");
-
-            if (root.TryGetProperty("commit", out var commitObj))
+            string? shaUrl = null;
+            if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
             {
-                if (commitObj.TryGetProperty("message", out var msgProp))
+                foreach (var asset in assets.EnumerateArray())
                 {
-                    string rawMsg = msgProp.GetString() ?? "";
-                    message = rawMsg.Split('\n')[0].Trim();
-                }
-                if (commitObj.TryGetProperty("author", out var authorObj) &&
-                    authorObj.TryGetProperty("date", out var dateProp) &&
-                    DateTimeOffset.TryParse(dateProp.GetString(), out var dto))
-                {
-                    dateFormatted = dto.ToLocalTime().ToString("dd/MM/yyyy HH:mm");
+                    string name = asset.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
+                    if (name.EndsWith(".zip.sha256", StringComparison.OrdinalIgnoreCase) && asset.TryGetProperty("browser_download_url", out var u))
+                        shaUrl = u.GetString();
                 }
             }
 
-            bool hasLocalSha = !string.IsNullOrWhiteSpace(local.InstalledSha);
-            bool updateAvailable = !hasLocalSha || !fullSha.StartsWith(local.InstalledSha, StringComparison.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(shaUrl))
+                return new GitHubUpdateCheckResult(false, dateFormatted,
+                    "A última versão publicada no GitHub não informa o SHA-256 do pacote; não foi possível comparar. Use o AtualizarSmartHidro.exe se quiser reinstalar.");
 
-            string summary = !hasLocalSha
-                ? $"Última versão no GitHub: [{shortSha}] ({dateFormatted}) — \"{message}\". Clique em 'Atualizar Plugin no Windows' para sincronizar."
-                : updateAvailable
-                    ? $"Nova atualização encontrada! Instalada: [{local.InstalledSha}] → GitHub: [{shortSha}] ({dateFormatted}) — \"{message}\"."
-                    : $"Plugin atualizado! Você já está na última versão [{shortSha}] ({dateFormatted}).";
+            string shaTexto = await Http.GetStringAsync(shaUrl);
+            string remoto = shaTexto.Split(new[] { ' ', '\t', '\r', '\n', '*' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
 
-            return new GitHubUpdateCheckResult(updateAvailable, shortSha, dateFormatted, message, summary);
-        }
+            if (string.IsNullOrWhiteSpace(local.InstalledSha256))
+                return new GitHubUpdateCheckResult(true, dateFormatted,
+                    $"Última versão no GitHub: {dateFormatted}. A versão instalada neste PC é desconhecida (foi instalada sem o atualizador). Clique em 'Atualizar Plugin no Windows' para sincronizar.");
 
-        public static string TriggerWindowsUpdater()
-        {
-            var local = LoadLocalState();
-            string? batPath = FindUpdaterBat(local.RepoLocalPath);
-
-            if (!string.IsNullOrWhiteSpace(batPath) && File.Exists(batPath))
-            {
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = batPath,
-                    Arguments = "-FromGitHub",
-                    WorkingDirectory = Path.GetDirectoryName(batPath)!,
-                    UseShellExecute = true
-                });
-                return $"Instalador iniciado ({batPath}). Feche o Revit caso o terminal solicite para substituir as DLLs.";
-            }
-
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = GitHubRepoWebUrl,
-                UseShellExecute = true
-            });
-            return "Repositório aberto no navegador. Baixe ou execute 'Atualizar-BahrHidro.bat' na pasta do projeto para instalar automaticamente.";
-        }
-
-        private static string? FindUpdaterBat(string savedRepoPath)
-        {
-            if (!string.IsNullOrWhiteSpace(savedRepoPath))
-            {
-                string candidate = Path.Combine(savedRepoPath, "Atualizar-BahrHidro.bat");
-                if (File.Exists(candidate)) return candidate;
-            }
-
-            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            string[] commonDirs =
-            {
-                Path.Combine(userProfile, "source", "repos", "SmartHidro-V2"),
-                Path.Combine(userProfile, "Documents", "GitHub", "SmartHidro-V2"),
-                Path.Combine(userProfile, "source", "repos", "BAHRHIDRO"),
-                Path.Combine(userProfile, "Documents", "GitHub", "BAHRHIDRO"),
-                Path.Combine(userProfile, "Desktop", "BAHRHIDRO"),
-                @"C:\BAHRHIDRO",
-                @"C:\Projetos\BAHRHIDRO"
-            };
-
-            foreach (string dir in commonDirs)
-            {
-                string candidate = Path.Combine(dir, "Atualizar-BahrHidro.bat");
-                if (File.Exists(candidate)) return candidate;
-            }
-
-            return null;
+            bool atualizada = string.Equals(remoto, local.InstalledSha256, StringComparison.OrdinalIgnoreCase);
+            return atualizada
+                ? new GitHubUpdateCheckResult(false, dateFormatted, $"Plugin atualizado! Você já está na última versão (publicada em {dateFormatted}).")
+                : new GitHubUpdateCheckResult(true, dateFormatted, $"Nova atualização encontrada! Instalada em {local.InstalledDate}; última publicada em {dateFormatted}. Clique em 'Atualizar Plugin no Windows'.");
         }
     }
 }

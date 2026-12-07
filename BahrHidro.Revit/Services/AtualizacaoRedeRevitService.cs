@@ -140,7 +140,12 @@ namespace BahrHidro.Revit.Services
                     {
                         bool ok = ReconstruirNo(doc, no);
                         if (ok) { sub.Commit(); reconstruidos++; }
-                        else { sub.Commit(); falhas++; }
+                        else
+                        {
+                            // Nó não refeito: desfaz o que a tentativa mexeu (pontas esticadas) em vez de gravar um nó pela metade.
+                            if (sub.HasStarted() && !sub.HasEnded()) sub.RollBack();
+                            falhas++;
+                        }
                     }
                     catch (Exception ex)
                     {

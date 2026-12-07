@@ -42,29 +42,24 @@ namespace SmartHidro.Installer
                 string primaryInstallDir = Path.Combine(addinsBaseDir, targetYears[0], "SmartHidro");
                 string localBinDir = Path.Combine(exeDir, "bin");
 
-                // 1. Fechar Revit se estiver aberto para não bloquear as DLLs
-                var revitProcs = Process.GetProcessesByName("Revit");
-                if (revitProcs.Length > 0)
+                // 1. Revit aberto bloqueia as DLLs. NUNCA fechar à força: o usuário pode ter modelo sem salvar.
+                //    Esperamos ele salvar e fechar por conta própria (até 5 minutos).
+                if (Process.GetProcessesByName("Revit").Length > 0)
                 {
                     Console.ForegroundColor = ConsoleColor.Yellow;
                     Console.WriteLine("[!] O Autodesk Revit está aberto e bloqueia os arquivos do plugin.");
-                    Console.Write("    Deseja fechar o Revit agora para instalar/atualizar? (S/N) [S]: ");
+                    Console.WriteLine("    SALVE seu trabalho e FECHE o Revit. A instalação continua sozinha quando ele fechar (espera até 5 min).");
                     Console.ResetColor();
-                    string? resp = Console.ReadLine();
-                    if (string.IsNullOrWhiteSpace(resp) || resp.Trim().Equals("S", StringComparison.OrdinalIgnoreCase))
+                    var limite = DateTime.UtcNow.AddMinutes(5);
+                    while (Process.GetProcessesByName("Revit").Length > 0 && DateTime.UtcNow < limite)
+                        await Task.Delay(2000);
+                    if (Process.GetProcessesByName("Revit").Length > 0)
                     {
-                        foreach (var p in revitProcs)
-                        {
-                            try { p.Kill(); p.WaitForExit(5000); } catch { }
-                        }
-                        Console.WriteLine("    Revit encerrado.");
-                    }
-                    else
-                    {
-                        Console.WriteLine("    Operação cancelada.");
+                        Console.WriteLine("    O Revit continua aberto. Operação cancelada; nada foi alterado.");
                         PauseAndExit(1);
                         return;
                     }
+                    Console.WriteLine("    Revit fechado. Continuando...");
                 }
 
                 // 2. Baixar última versão do GitHub Releases ou usar a pasta bin/ do ZIP
@@ -73,11 +68,11 @@ namespace SmartHidro.Installer
                 string? sourceDirToCopy = null;
 
                 Console.WriteLine($"[1/4] Verificando última versão no GitHub ({GitHubRepo})...");
-                string? downloadedZip = await TryDownloadLatestZipAsync(exeDir, primaryInstallDir);
+                var (downloadedZip, downloadedSha256) = await TryDownloadLatestZipAsync(exeDir, primaryInstallDir);
 
                 if (!string.IsNullOrEmpty(downloadedZip) && File.Exists(downloadedZip))
                 {
-                    Console.WriteLine("      Extraindo pacote mais recente do GitHub...");
+                    Console.WriteLine("      Extraindo pacote mais recente do GitHub (SHA-256 conferido)...");
                     ZipFile.ExtractToDirectory(downloadedZip, tempExtractDir, true);
                     string nestedBin = Path.Combine(tempExtractDir, "bin");
                     sourceDirToCopy = Directory.Exists(nestedBin) ? nestedBin : tempExtractDir;
@@ -123,23 +118,34 @@ namespace SmartHidro.Installer
                         try { Directory.Delete(legacyFolder, true); } catch { }
                     }
 
-                    if (Directory.Exists(installDir) &&
-                        !Path.GetFullPath(sourceDirToCopy).TrimEnd('\\').Equals(Path.GetFullPath(installDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                    bool origemEhDestino = Path.GetFullPath(sourceDirToCopy).TrimEnd('\\')
+                        .Equals(Path.GetFullPath(installDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+
+                    if (origemEhDestino)
                     {
-                        Directory.Delete(installDir, true);
+                        Directory.CreateDirectory(installDir);
+                        CopyDirectory(sourceDirToCopy, installDir);
                     }
-                    Directory.CreateDirectory(installDir);
-
-                    CopyDirectory(sourceDirToCopy, installDir);
-
-                    string? currentExe = Environment.ProcessPath;
-                    if (!string.IsNullOrEmpty(currentExe) && File.Exists(currentExe))
+                    else
                     {
-                        string destExe = Path.Combine(installDir, "AtualizarSmartHidro.exe");
-                        if (!Path.GetFullPath(currentExe).Equals(Path.GetFullPath(destExe), StringComparison.OrdinalIgnoreCase))
+                        // Copia para uma pasta nova e só troca depois que TUDO copiou: se algo falhar, a versão antiga continua funcionando.
+                        string novoDir = installDir + ".novo";
+                        string antigoDir = installDir + ".antigo";
+                        TryDeleteDir(novoDir);
+                        TryDeleteDir(antigoDir);
+                        CopyDirectory(sourceDirToCopy, novoDir);
+
+                        string? currentExe0 = Environment.ProcessPath;
+                        if (!string.IsNullOrEmpty(currentExe0) && File.Exists(currentExe0))
+                            File.Copy(currentExe0, Path.Combine(novoDir, "AtualizarSmartHidro.exe"), true);
+
+                        if (!Directory.GetFiles(novoDir, "BahrHidro.Revit.dll", SearchOption.AllDirectories).Any())
                         {
-                            File.Copy(currentExe, destExe, true);
+                            TryDeleteDir(novoDir);
+                            throw new Exception("O pacote copiado não contém 'BahrHidro.Revit.dll'. A versão instalada foi mantida.");
                         }
+
+                        TrocarPasta(installDir, novoDir, antigoDir);
                     }
 
                     // 4. Gerar manifesto SmartHidro.addin
@@ -165,6 +171,8 @@ namespace SmartHidro.Installer
                 }
 
                 try { Directory.Delete(tempExtractDir, true); } catch { }
+                if (!string.IsNullOrEmpty(downloadedZip)) { try { File.Delete(downloadedZip); } catch { } }
+                GravarVersaoInstalada(downloadedSha256);
 
                 Console.WriteLine("[4/4] Concluído!");
                 Console.WriteLine();
@@ -188,7 +196,11 @@ namespace SmartHidro.Installer
             }
         }
 
-        private static async Task<string?> TryDownloadLatestZipAsync(string exeDir, string installDir)
+        /// <summary>
+        /// Baixa o .zip da última release e SÓ o aceita se o SHA-256 bater com o arquivo .sha256 publicado junto.
+        /// Sem .sha256 ou com hash diferente: não instala o download (cai nos arquivos locais).
+        /// </summary>
+        private static async Task<(string? Zip, string? Sha256)> TryDownloadLatestZipAsync(string exeDir, string installDir)
         {
             try
             {
@@ -209,7 +221,7 @@ namespace SmartHidro.Installer
                 if (!resp.IsSuccessStatusCode)
                 {
                     Console.WriteLine($"      Aviso: Release online indisponível (HTTP {(int)resp.StatusCode}). Usando arquivos locais.");
-                    return null;
+                    return (null, null);
                 }
 
                 string json = await resp.Content.ReadAsStringAsync();
@@ -218,18 +230,38 @@ namespace SmartHidro.Installer
 
                 if (doc.RootElement.TryGetProperty("assets", out var assets))
                 {
+                    string? zipName = null, zipUrl = null, shaUrl = null;
                     foreach (var asset in assets.EnumerateArray())
                     {
                         string name = asset.GetProperty("name").GetString() ?? "";
-                        if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                        string url = asset.GetProperty("browser_download_url").GetString() ?? "";
+                        if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && zipUrl == null) { zipName = name; zipUrl = url; }
+                        else if (name.EndsWith(".zip.sha256", StringComparison.OrdinalIgnoreCase)) shaUrl = url;
+                    }
+
+                    if (zipUrl != null && zipName != null)
+                    {
+                        if (shaUrl == null)
                         {
-                            string downloadUrl = asset.GetProperty("browser_download_url").GetString() ?? "";
-                            string tempZip = Path.Combine(Path.GetTempPath(), $"SmartHidro_{tag}_{name}");
-                            Console.WriteLine($"      Baixando {name} ({tag})...");
-                            byte[] data = await http.GetByteArrayAsync(downloadUrl);
-                            await File.WriteAllBytesAsync(tempZip, data);
-                            return tempZip;
+                            Console.WriteLine("      Aviso: a release não traz o arquivo .sha256; por segurança o download NÃO será instalado. Usando arquivos locais.");
+                            return (null, null);
                         }
+
+                        string shaTexto = await http.GetStringAsync(shaUrl);
+                        string esperado = shaTexto.Split(new[] { ' ', '\t', '\r', '\n', '*' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+
+                        Console.WriteLine($"      Baixando {zipName} ({tag})...");
+                        byte[] data = await http.GetByteArrayAsync(zipUrl);
+                        string obtido = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data));
+                        if (!string.Equals(esperado, obtido, StringComparison.OrdinalIgnoreCase))
+                        {
+                            Console.WriteLine("      ERRO: o SHA-256 do download não confere com o publicado. Download descartado; usando arquivos locais.");
+                            return (null, null);
+                        }
+
+                        string tempZip = Path.Combine(Path.GetTempPath(), $"SmartHidro_{Guid.NewGuid():N}_{zipName}");
+                        await File.WriteAllBytesAsync(tempZip, data);
+                        return (tempZip, obtido.ToLowerInvariant());
                     }
                 }
             }
@@ -237,7 +269,72 @@ namespace SmartHidro.Installer
             {
                 Console.WriteLine($"      Aviso ao acessar GitHub: {ex.Message}");
             }
-            return null;
+            return (null, null);
+        }
+
+        private static void TryDeleteDir(string dir)
+        {
+            try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
+        }
+
+        /// <summary>
+        /// Troca a pasta instalada pela nova. Se não der para renomear (ex.: este próprio .exe está rodando de dentro dela),
+        /// sobrescreve os arquivos por cima. Se a troca falhar no meio, a versão antiga é restaurada.
+        /// </summary>
+        private static void TrocarPasta(string installDir, string novoDir, string antigoDir)
+        {
+            if (!Directory.Exists(installDir))
+            {
+                Directory.Move(novoDir, installDir);
+                return;
+            }
+
+            bool renomeou = false;
+            try { Directory.Move(installDir, antigoDir); renomeou = true; } catch (IOException) { } catch (UnauthorizedAccessException) { }
+
+            if (renomeou)
+            {
+                try
+                {
+                    Directory.Move(novoDir, installDir);
+                }
+                catch
+                {
+                    TryDeleteDir(installDir);
+                    Directory.Move(antigoDir, installDir);   // volta a versão antiga
+                    throw;
+                }
+                TryDeleteDir(antigoDir);
+                return;
+            }
+
+            // Sem renomear: sobrescreve arquivo a arquivo (o .exe em execução é pulado).
+            string? emUso = Environment.ProcessPath;
+            foreach (string arquivo in Directory.GetFiles(novoDir, "*", SearchOption.AllDirectories))
+            {
+                string destino = Path.Combine(installDir, Path.GetRelativePath(novoDir, arquivo));
+                if (emUso != null && Path.GetFullPath(destino).Equals(Path.GetFullPath(emUso), StringComparison.OrdinalIgnoreCase)) continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(destino)!);
+                File.Copy(arquivo, destino, true);
+            }
+            TryDeleteDir(novoDir);
+        }
+
+        /// <summary>Registra qual pacote está instalado; o botão "Verificar atualizações" do plugin compara com o .sha256 da release.</summary>
+        private static void GravarVersaoInstalada(string? sha256)
+        {
+            if (string.IsNullOrEmpty(sha256)) return;
+            try
+            {
+                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BahrHidro");
+                Directory.CreateDirectory(dir);
+                string json = JsonSerializer.Serialize(new { InstalledSha256 = sha256, InstalledDate = DateTime.Now.ToString("dd/MM/yyyy HH:mm") });
+                File.WriteAllText(Path.Combine(dir, "version_state.json"), json, new UTF8Encoding(false));
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"      Aviso: não foi possível registrar a versão instalada: {ex.Message}");
+            }
         }
 
         private static void CopyDirectory(string sourceDir, string destDir)

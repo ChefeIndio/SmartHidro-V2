@@ -303,6 +303,116 @@ namespace BahrHidro.Revit
             });
         }
 
+        public Task<List<string>> ListarBibliotecasAguaFria()
+        {
+            // Só lê pastas do disco (não toca no documento): dispensa o ExternalEvent.
+            return Task.FromResult(BahrHidro.Revit.Services.CarregadorBibliotecaFabricante.ListarAguaFria().Select(b => b.Nome).ToList());
+        }
+
+        public Task<RevitBibliotecaCarregadaInfo> CarregarBibliotecaAguaFria(string nomeBiblioteca)
+        {
+            return _runner.RunAsync<RevitBibliotecaCarregadaInfo>(uiApp =>
+            {
+                var doc = uiApp.ActiveUIDocument?.Document ?? throw new InvalidOperationException("Nenhum projeto aberto no Revit.");
+                var r = BahrHidro.Revit.Services.CarregadorBibliotecaFabricante.Carregar(doc, nomeBiblioteca);
+                return new RevitBibliotecaCarregadaInfo(r.Sucesso, r.Biblioteca, r.NomePipeType, r.NomeJoelhoLR, r.Status, r.Mensagem);
+            });
+        }
+
+        public Task<RevitReconhecimentoGeometriaInfo> DetectarEInserirBocaisAguaFria(string fonte, string? caminhoDwgExterno)
+        {
+            return _runner.RunAsync<RevitReconhecimentoGeometriaInfo>(uiApp =>
+            {
+                var r = BahrHidro.Revit.Services.ReconhecedorGeometriaHidraulicaService.DetectarEInserirBocais(uiApp, fonte, caminhoDwgExterno);
+                return new RevitReconhecimentoGeometriaInfo(r.Sucesso, r.Mensagem, r.Candidatos, r.Reconhecidos, r.Inseridos);
+            });
+        }
+
+        public Task<RevitReconhecimentoGeometriaInfo> EnsinarFormaAguaFria(string nomeForma, string tipoForma, string fonte, string? caminhoDwgExterno)
+        {
+            return _runner.RunAsync<RevitReconhecimentoGeometriaInfo>(uiApp =>
+            {
+                var r = BahrHidro.Revit.Services.ReconhecedorGeometriaHidraulicaService.EnsinarForma(uiApp, nomeForma, tipoForma, fonte, caminhoDwgExterno);
+                return new RevitReconhecimentoGeometriaInfo(r.Sucesso, r.Mensagem, r.Candidatos, r.Reconhecidos, r.Inseridos);
+            });
+        }
+
+        public Task<RevitReconhecimentoGeometriaInfo> EnsinarLinhasSelecionadasAguaFria(string nomeForma, string tipoForma)
+        {
+            return _runner.RunAsync<RevitReconhecimentoGeometriaInfo>(uiApp =>
+            {
+                var r = BahrHidro.Revit.Services.ReconhecedorGeometriaHidraulicaService.EnsinarLinhasSelecionadas(uiApp, nomeForma, tipoForma);
+                return new RevitReconhecimentoGeometriaInfo(r.Sucesso, r.Mensagem, r.Candidatos, r.Reconhecidos, r.Inseridos);
+            });
+        }
+
+        // Memória de formas: só lê/grava o JSON local (não toca no documento), dispensa o ExternalEvent.
+        public Task<List<FormaAprendidaInfo>> ListarFormasAprendidasAguaFria()
+        {
+            var formas = BahrHidro.Revit.Services.ReconhecedorGeometriaHidraulicaService.ListarFormas(out string? erro);
+            if (erro != null) return Task.FromException<List<FormaAprendidaInfo>>(new InvalidOperationException(erro));
+            return Task.FromResult(formas.Select(f => new FormaAprendidaInfo(
+                f.Id, f.Nome, string.IsNullOrWhiteSpace(f.Tipo) ? "—" : f.Tipo, f.Amostras, f.Validada,
+                BahrHidro.Core.Recognition.MemoriaFormasStore.StatusValidacao(f),
+                BahrHidro.Core.Recognition.MemoriaFormasStore.Descrever(f),
+                string.Join("; ", f.Origens),
+                BahrHidro.Core.Recognition.MemoriaFormasStore.DescreverDetalhado(f),
+                PreviaUi(f.Previa), f.BaseInicial)).ToList());
+        }
+
+        private static List<PrimitivaPreviaInfo> PreviaUi(IEnumerable<BahrHidro.Core.Recognition.PrimitivaNorm>? prims) =>
+            (prims ?? Enumerable.Empty<BahrHidro.Core.Recognition.PrimitivaNorm>()).Select(p => new PrimitivaPreviaInfo(p.T, p.V)).ToList();
+
+        public Task<AnaliseFormasInfo> AnalisarFormasAguaFria(string fonte, string? caminhoDwgExterno)
+        {
+            return _runner.RunAsync<AnaliseFormasInfo>(uiApp =>
+            {
+                var r = BahrHidro.Revit.Services.ReconhecedorGeometriaHidraulicaService.AnalisarFormas(uiApp, fonte, caminhoDwgExterno);
+                var dets = r.Deteccoes.Select(d => new DeteccaoFormaInfo(
+                    d.Id, d.Titulo, d.Origem, d.Tratamento, d.Detalhe, d.FormaId, d.FormaNome, d.Similaridade, d.Reconhecida, d.Validada,
+                    d.Motivo, d.Padrao, PreviaUi(d.Previa), PreviaUi(d.PreviaForma),
+                    d.Criterios.Select(c => new CriterioSimilaridadeInfo(c.Nome, c.Valor, c.Peso, c.Detalhe)).ToList(),
+                    d.XM, d.YM, d.ZM, d.TemParede, d.Selecionavel)).ToList();
+                return new AnaliseFormasInfo(r.Sucesso, r.Mensagem, r.Candidatos, r.Reconhecidos, dets);
+            });
+        }
+
+        public Task<RevitReconhecimentoGeometriaInfo> FocarDeteccaoAguaFria(string idDeteccao)
+        {
+            return _runner.RunAsync<RevitReconhecimentoGeometriaInfo>(uiApp =>
+            {
+                var r = BahrHidro.Revit.Services.ReconhecedorGeometriaHidraulicaService.FocarDeteccao(uiApp, idDeteccao);
+                return new RevitReconhecimentoGeometriaInfo(r.Sucesso, r.Mensagem, r.Candidatos, r.Reconhecidos, r.Inseridos);
+            });
+        }
+
+        public Task<RevitReconhecimentoGeometriaInfo> EnsinarDeteccaoAguaFria(string idDeteccao, string nomeForma, string tipoForma)
+        {
+            var r = BahrHidro.Revit.Services.ReconhecedorGeometriaHidraulicaService.EnsinarDeteccao(idDeteccao, nomeForma, tipoForma);
+            return Task.FromResult(new RevitReconhecimentoGeometriaInfo(r.Sucesso, r.Mensagem, r.Candidatos, r.Reconhecidos, r.Inseridos));
+        }
+
+        public Task<RevitReconhecimentoGeometriaInfo> InserirBocaisDeteccoesAguaFria(IReadOnlyList<string> idsDeteccoes)
+        {
+            return _runner.RunAsync<RevitReconhecimentoGeometriaInfo>(uiApp =>
+            {
+                var r = BahrHidro.Revit.Services.ReconhecedorGeometriaHidraulicaService.InserirDeteccoes(uiApp, idsDeteccoes);
+                return new RevitReconhecimentoGeometriaInfo(r.Sucesso, r.Mensagem, r.Candidatos, r.Reconhecidos, r.Inseridos);
+            });
+        }
+
+        public Task<RevitReconhecimentoGeometriaInfo> DefinirValidacaoFormaAguaFria(string id, bool validada)
+        {
+            var r = BahrHidro.Revit.Services.ReconhecedorGeometriaHidraulicaService.DefinirValidacaoForma(id, validada);
+            return Task.FromResult(new RevitReconhecimentoGeometriaInfo(r.Sucesso, r.Mensagem, 0, 0, 0));
+        }
+
+        public Task<RevitReconhecimentoGeometriaInfo> RemoverFormaAguaFria(string id)
+        {
+            var r = BahrHidro.Revit.Services.ReconhecedorGeometriaHidraulicaService.RemoverForma(id);
+            return Task.FromResult(new RevitReconhecimentoGeometriaInfo(r.Sucesso, r.Mensagem, 0, 0, 0));
+        }
+
         private sealed class OpcoesCarregarFamilia : IFamilyLoadOptions
         {
             public bool OnFamilyFound(bool familyInUse, out bool overwriteParameterValues) { overwriteParameterValues = false; return true; }   // mantém a que já está no projeto
@@ -939,6 +1049,18 @@ namespace BahrHidro.Revit
                 .Cast<View>()
                 .FirstOrDefault(v => !v.IsTemplate && v.Name.Equals(viewName, StringComparison.OrdinalIgnoreCase));
             if (target == null) return false;
+            if (target is View3D v3d && v3d.DetailLevel != ViewDetailLevel.Fine)
+            {
+                // Vista 3D do SmartHidro sempre em Detalhe Fino (evita tubos deformados/linhas).
+                try
+                {
+                    using var txFino = SmartHidroTransacoes.Criar(uidoc.Document, "Smart Hidro - Detalhe Fino 3D");
+                    txFino.Start();
+                    v3d.DetailLevel = ViewDetailLevel.Fine;
+                    txFino.Commit();
+                }
+                catch (Exception exFino) { RelatorioOperacao.Registrar(exFino); }
+            }
             uidoc.ActiveView = target;
             return true;
         }

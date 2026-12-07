@@ -23,3 +23,8 @@ bahrhidro_chave_mestra/
 
 # Backups manuais
 *.bak
+
+# Segredos e arquivos de apoio do instalador (NUNCA versionar; o sync_github.bat usa "git add .")
+github_token.txt
+*.key
+*.sha256

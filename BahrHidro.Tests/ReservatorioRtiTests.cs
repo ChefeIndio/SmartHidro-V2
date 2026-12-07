@@ -34,4 +34,33 @@ public class ReservatorioRtiTests
         double potavel = 20 * 200.0;
         Assert.Equal(potavel * 0.40 + 3000, antigo.UpperReservoirVolumeLiters, 6);
     }
+
+    [Theory]
+    [InlineData(BuildingCategory.Hospital)]
+    [InlineData(BuildingCategory.Hotel)]
+    [InlineData(BuildingCategory.Escola)]
+    [InlineData(BuildingCategory.Residencia)]
+    [InlineData(BuildingCategory.Apartamento)]
+    [InlineData(BuildingCategory.Escritorio)]
+    public void Consumo_Per_Capita_Igual_Ao_Dimensionamento_De_Bombeamento(BuildingCategory categoria)
+    {
+        var tipologia = categoria switch
+        {
+            BuildingCategory.Residencia => BahrHidro.Core.Hydraulic.Pumping.ReservoirBuildingTypology.ResidencialUnifamiliar,
+            BuildingCategory.Apartamento => BahrHidro.Core.Hydraulic.Pumping.ReservoirBuildingTypology.ResidencialMultifamiliar,
+            BuildingCategory.Escritorio => BahrHidro.Core.Hydraulic.Pumping.ReservoirBuildingTypology.ComercialEscritorio,
+            BuildingCategory.Hotel => BahrHidro.Core.Hydraulic.Pumping.ReservoirBuildingTypology.HotelPousada,
+            BuildingCategory.Hospital => BahrHidro.Core.Hydraulic.Pumping.ReservoirBuildingTypology.Hospital,
+            _ => BahrHidro.Core.Hydraulic.Pumping.ReservoirBuildingTypology.EscolaExternato
+        };
+        var r = ReservoirCalculator.Calculate(categoria, 100, 1, 0, 0.60);
+        Assert.Equal(100 * BahrHidro.Core.Hydraulic.Pumping.ReservoirAndPumpingCalculator.LitrosPorPessoaDia(tipologia), r.TotalDailyConsumptionLiters, 6);
+    }
+
+    [Fact]
+    public void Hospital_Usa_250_Litros_Nas_Duas_Telas()
+    {
+        var r = ReservoirCalculator.Calculate(BuildingCategory.Hospital, 100, 1, 0, 0.60);
+        Assert.Equal(25000, r.TotalDailyConsumptionLiters, 6);
+    }
 }

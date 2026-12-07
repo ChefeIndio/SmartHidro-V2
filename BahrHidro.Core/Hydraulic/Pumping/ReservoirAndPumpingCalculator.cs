@@ -95,6 +95,24 @@ namespace BahrHidro.Core.Hydraulic.Pumping
             0.33, 0.50, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 7.5, 10.0, 12.5, 15.0, 20.0, 25.0, 30.0
         };
 
+        /// <summary>
+        /// ÚNICA tabela de consumo diário per capita do projeto (L/pessoa·dia). Usada por este cálculo e pelo
+        /// <c>ReservoirCalculator</c> (aba "Caixa d'água"): antes cada um tinha a sua e o hospital dava 300 × 250 L.
+        /// </summary>
+        public static double LitrosPorPessoaDia(ReservoirBuildingTypology tipologia) => tipologia switch
+        {
+            ReservoirBuildingTypology.ResidencialUnifamiliar => 150.0,
+            ReservoirBuildingTypology.ResidencialMultifamiliar => 200.0,
+            ReservoirBuildingTypology.ComercialEscritorio => 50.0,
+            ReservoirBuildingTypology.HotelPousada => 250.0,
+#pragma warning disable CS0618
+            ReservoirBuildingTypology.EscolaHospital => 250.0,  // auditoria E2: antes 120 L para escola e hospital juntos; adotado o mais desfavorável
+#pragma warning restore CS0618
+            ReservoirBuildingTypology.EscolaExternato => 50.0,  // referência de literatura: L/aluno.dia
+            ReservoirBuildingTypology.Hospital => 250.0,        // referência de literatura: L/leito.dia
+            _ => 150.0
+        };
+
         public static ReservoirPumpingResult Calculate(ReservoirPumpingInput input)
         {
             // M3: entradas inválidas são recusadas com mensagem, em vez de trocadas em silêncio por outro valor.
@@ -108,19 +126,7 @@ namespace BahrHidro.Core.Hydraulic.Pumping
             double lowerPct = 1.0 - upperPct;
 
             // 1. Consumo diário per capita conforme tipologia (ABNT NBR 5626)
-            double perCapitaL = input.Typology switch
-            {
-                ReservoirBuildingTypology.ResidencialUnifamiliar => 150.0,
-                ReservoirBuildingTypology.ResidencialMultifamiliar => 200.0,
-                ReservoirBuildingTypology.ComercialEscritorio => 50.0,
-                ReservoirBuildingTypology.HotelPousada => 250.0,
-#pragma warning disable CS0618
-                ReservoirBuildingTypology.EscolaHospital => 250.0,  // auditoria E2: antes 120 L para escola e hospital juntos; adotado o mais desfavorável
-#pragma warning restore CS0618
-                ReservoirBuildingTypology.EscolaExternato => 50.0,  // referência de literatura: L/aluno.dia
-                ReservoirBuildingTypology.Hospital => 250.0,        // referência de literatura: L/leito.dia
-                _ => 150.0
-            };
+            double perCapitaL = LitrosPorPessoaDia(input.Typology);
 
             double dailyLiters = Math.Round(occupants * perCapitaL, 1);
             double totalPotableLiters = Math.Round(dailyLiters * days, 1);

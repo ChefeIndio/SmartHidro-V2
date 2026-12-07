@@ -808,7 +808,7 @@
                     
                     <Border DockPanel.Dock="Top" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,12">
                         <Grid>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                 <StackPanel Grid.Row="0" Grid.Column="0" VerticalAlignment="Center" Margin="0,0,24,0">
                                     <TextBlock Text="2. Rede de Água Fria — Dimensionamento Hidráulico (NBR 5626)" FontSize="17" FontWeight="Bold" Foreground="#0F172A" />
@@ -830,6 +830,48 @@
                                     <Button x:Name="BtnPintarAuditoria3D" Content="Pintar 3D" Style="{StaticResource SecondaryButton}" Margin="6,0,0,0" Visibility="Collapsed" Click="PintarAuditoria3D_Click" />
                                     <Button x:Name="BtnLimparAuditoria3D" Content="Limpar Cores" Style="{StaticResource SecondaryButton}" Margin="6,0,0,0" Visibility="Collapsed" Click="LimparAuditoria3D_Click" />
                             </WrapPanel>
+                            <WrapPanel x:Name="PanelBibliotecaAguaFria" Grid.Row="2" Grid.ColumnSpan="2" Margin="0,10,0,0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="Biblioteca do fabricante:" FontSize="12" FontWeight="SemiBold" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <ComboBox x:Name="CmbBibliotecaAguaFria" Width="240" Margin="0,0,8,0" ToolTip="Bibliotecas encontradas na pasta Familias\ (padrão: Sistema - Fabricante)." />
+                                <Button x:Name="BtnCarregarBibliotecaAguaFria" Content="Carregar Biblioteca" Style="{StaticResource RevitActionButton}" Margin="0,0,10,0" Click="CarregarBibliotecaAguaFria_Click" ToolTip="Carrega no projeto o tipo de tubo Soldável e o Joelho 90° Soldável com Bucha de Latão (LR) do fabricante." />
+                                <TextBlock x:Name="TxtStatusBibliotecaAguaFria" Text="Nenhuma biblioteca carregada." FontSize="12" FontWeight="SemiBold" Foreground="#64748B" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="560" />
+                            </WrapPanel>
+                            <StackPanel x:Name="PanelReconhecimentoAguaFria" Grid.Row="3" Grid.ColumnSpan="2" Margin="0,10,0,0">
+                                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="Fonte dos bocais:" FontSize="12" FontWeight="SemiBold" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <ComboBox x:Name="CmbFonteReconhecimento" Width="250" Margin="0,0,12,0" SelectedIndex="0" ToolTip="Onde procurar as formas: projeto e vínculos (DWG, IFC e Revit) ou apenas um tipo de fonte.">
+                                        <ComboBoxItem Content="Automática (projeto + vínculos)" Tag="Auto" />
+                                        <ComboBoxItem Content="Somente DWG (blocos e explodidos)" Tag="Dwg" />
+                                        <ComboBoxItem Content="Somente IFC" Tag="Ifc" />
+                                        <ComboBoxItem Content="Somente elementos Revit" Tag="Revit" />
+                                    </ComboBox>
+                                    <CheckBox x:Name="ChkDwgExterno" Content="Usar DWG externo" VerticalAlignment="Center" Margin="0,0,8,0" Click="ChkDwgExterno_Click" ToolTip="Lê um arquivo .dwg do disco (importação temporária ao detectar; ao ensinar, o DWG é importado na vista ativa)." />
+                                    <TextBox x:Name="TxtDwgExterno" Width="280" IsReadOnly="True" IsEnabled="False" VerticalContentAlignment="Center" Margin="0,0,6,0" />
+                                    <Button x:Name="BtnEscolherDwgExterno" Content="Procurar..." Style="{StaticResource SecondaryButton}" IsEnabled="False" Click="BtnEscolherDwgExterno_Click" />
+                                </WrapPanel>
+                                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,8,0,0">
+                                    <TextBlock Text="Nome da forma:" FontSize="12" FontWeight="SemiBold" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <ComboBox x:Name="CmbNomeFormaEnsinar" Width="190" IsEditable="True" Margin="0,0,8,0" ToolTip="Nome do aparelho/bocal que será ensinado (ex.: Lavatório).">
+                                        <ComboBoxItem Content="Lavatório" />
+                                        <ComboBoxItem Content="Chuveiro" />
+                                        <ComboBoxItem Content="Vaso Sanitário" />
+                                        <ComboBoxItem Content="Pia de Cozinha" />
+                                        <ComboBoxItem Content="Tanque" />
+                                        <ComboBoxItem Content="Máquina de Lavar" />
+                                    </ComboBox>
+                                    <TextBlock Text="Tipo:" FontSize="12" FontWeight="SemiBold" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <ComboBox x:Name="CmbTipoFormaEnsinar" Width="150" IsEditable="True" Text="Bocal de parede" Margin="0,0,8,0" ToolTip="O que é a forma (ex.: Bocal de parede).">
+                                        <ComboBoxItem Content="Bocal de parede" />
+                                        <ComboBoxItem Content="Aparelho sanitário" />
+                                        <ComboBoxItem Content="Outro" />
+                                    </ComboBox>
+                                    <Button x:Name="BtnEnsinarFormaAguaFria" Content="Ensinar por Clique" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="EnsinarFormaAguaFria_Click" ToolTip="Informe o nome/tipo e clique sobre o bocal (bloco, grupo, elemento ou desenho explodido) no Revit." />
+                                    <Button x:Name="BtnEnsinarLinhasSelecionadas" Content="Ensinar Linhas Selecionadas" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="EnsinarLinhasSelecionadas_Click" ToolTip="Selecione no Revit várias linhas/arcos/elementos (se for DWG, o Revit pedirá para apontar as linhas) e clique aqui: a assinatura conjunta é gravada na memória." />
+                                    <Button x:Name="BtnDetectarInserirBocais" Content="Detectar e Inserir Bocais" Style="{StaticResource RevitActionButton}" Margin="0,0,8,0" Click="DetectarInserirBocais_Click" ToolTip="Reconhece as formas pela memória e insere o Joelho LR da Amanco (exige a biblioteca carregada)." />
+                                    <Button x:Name="BtnAbrirRevisaoFormasPainel" Content="🔍 Revisar formas (janela grande)" Style="{StaticResource SecondaryButton}" Click="AbrirJanelaRevisaoFormas_Click" ToolTip="Abre a janela visual: desenho entendido, explicação, foco no Revit, validar/remover/ensinar e inserir bocais." />
+                                </WrapPanel>
+                                <TextBox x:Name="TxtMensagemReconhecimentoAguaFria" Visibility="Collapsed" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" MaxHeight="170" Margin="0,8,0,0" Padding="8,6" FontSize="12" Background="#FFFFFF" BorderBrush="#E2E8F0" />
+                            </StackPanel>
                         </Grid>
                     </Border>
                     <Border DockPanel.Dock="Bottom" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="24,10">
@@ -1166,7 +1208,20 @@
                             </Border>
                             </ScrollViewer>
                         </TabItem>
-                    </TabControl>
+                                            <TabItem Header="Formas Aprendidas (Bocais)" Style="{StaticResource TabAF}">
+                            <StackPanel Margin="0,18,4,8" MaxWidth="820" HorizontalAlignment="Left">
+                                <Border Background="#F0FDFA" BorderBrush="#99F6E4" BorderThickness="1" CornerRadius="8" Padding="16">
+                                    <StackPanel>
+                                        <TextBlock Text="Revisão visual de formas e bocais" FontSize="16" FontWeight="Bold" Foreground="#134E4A" />
+                                        <TextBlock TextWrapping="Wrap" FontSize="12.5" Foreground="#334155" Margin="0,6,0,12"
+                                                   Text="A janela de revisão mostra, em tamanho grande, o desenho vetorial que o plugin entendeu (linhas, arcos e círculos normalizados), explica como cada forma foi lida (bloco, linhas explodidas, IFC/Revit) e por que foi ou não reconhecida pela memória, sem depender de tamanho em mm. Nela você localiza a forma na planta do Revit, marca &quot;Está certo&quot;, remove, ensina (por clique ou por linhas selecionadas) e insere os bocais da Amanco sem duplicar no mesmo ponto." />
+                                        <Button x:Name="BtnAbrirJanelaRevisaoFormas" Content="Abrir Janela de Revisão de Formas" Style="{StaticResource RevitActionButton}" HorizontalAlignment="Left" Click="AbrirJanelaRevisaoFormas_Click" />
+                                        <TextBlock x:Name="TxtResumoFormasAprendidas" Text="Memória de formas: carregando..." FontSize="12" Foreground="#64748B" Margin="0,10,0,0" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </TabItem>
+</TabControl>
                     </ScrollViewer>
                 </DockPanel>
 

@@ -1,8 +1,8 @@
 name: Build & Release Smart Hidro ZIP
 
+# Publicar uma versao para TODOS os usuarios e uma decisao: so roda quando alguem clica em "Run workflow".
+# (Antes rodava a cada push na main, e o sync_github.bat empurra qualquer edicao para a main.)
 on:
-  push:
-    branches: [ "main" ]
   workflow_dispatch:
 
 permissions:
@@ -19,7 +19,10 @@ jobs:
       - name: Configurar .NET 8 SDK
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          # O .slnx exige SDK >= 9.0.200; o 8.0.x continua instalado para os projetos net8.0.
+          dotnet-version: |
+            8.0.x
+            10.0.x
 
       - name: Compilar e executar testes (Release)
         run: |
@@ -68,11 +71,17 @@ jobs:
 
           Compress-Archive -Path "dist/pacote/*" -DestinationPath "SmartHidro_Revit2026.zip" -Force
 
+          # SHA-256 publicado junto: o AtualizarSmartHidro.exe so instala o download se o hash bater.
+          $hash = (Get-FileHash "SmartHidro_Revit2026.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Path "SmartHidro_Revit2026.zip.sha256" -Value "$hash  SmartHidro_Revit2026.zip" -Encoding ascii
+
       - name: Upload Artifact do Build
         uses: actions/upload-artifact@v4
         with:
           name: SmartHidro_Revit2026
-          path: SmartHidro_Revit2026.zip
+          path: |
+            SmartHidro_Revit2026.zip
+            SmartHidro_Revit2026.zip.sha256
 
       - name: Publicar Release Oficial (latest)
         uses: softprops/action-gh-release@v2
@@ -86,5 +95,7 @@ jobs:
             1. Extraia o arquivo **SmartHidro_Revit2026.zip**.
             2. Execute **AtualizarSmartHidro.exe** (ou rode `instalar_revit.ps1` a partir do código-fonte).
             3. Abra o Revit e acesse a aba **Smart Hidro**.
-          files: SmartHidro_Revit2026.zip
+          files: |
+            SmartHidro_Revit2026.zip
+            SmartHidro_Revit2026.zip.sha256
           make_latest: true

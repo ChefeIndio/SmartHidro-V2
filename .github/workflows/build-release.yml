@@ -15,7 +15,10 @@ jobs:
       - name: Configurar .NET 8 SDK
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          # O .slnx exige SDK >= 9.0.200; o 8.0.x continua instalado para os projetos net8.0.
+          dotnet-version: |
+            8.0.x
+            10.0.x
 
       - name: Compilar solução e executar testes (Release)
         run: |

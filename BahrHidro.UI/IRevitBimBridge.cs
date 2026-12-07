@@ -243,6 +243,35 @@ namespace BahrHidro.UI
         double YM,
         double ZM);
 
+    /// <summary>Resultado do carregamento de uma biblioteca de fabricante (PipeType Soldável + Joelho 90° Soldável LR).</summary>
+    public sealed record RevitBibliotecaCarregadaInfo(
+        bool Sucesso, string Biblioteca, string NomePipeType, string NomeJoelhoLR, string Status, string Mensagem);
+
+    /// <summary>Resultado do reconhecimento geométrico de bocais / ensino de forma. <c>Mensagem</c> é o texto explicativo completo.</summary>
+    public sealed record RevitReconhecimentoGeometriaInfo(bool Sucesso, string Mensagem, int Candidatos, int Reconhecidos, int Inseridos);
+
+    /// <summary>Forma da memória de formas (aba "Formas Aprendidas"). <c>Descricao</c> resume o padrão; <c>Detalhe</c> o explica por extenso.</summary>
+    public sealed record FormaAprendidaInfo(
+        string Id, string Nome, string Tipo, int Amostras, bool Validada, string Status, string Descricao, string Origens, string Detalhe = "",
+        IReadOnlyList<PrimitivaPreviaInfo>? Previa = null, bool BaseInicial = false);
+
+    /// <summary>Primitiva do desenho normalizado (centro na origem, maior eixo em X, unidade = meia-diagonal): T = "L" (V = x1,y1,x2,y2), "C" (V = cx,cy,r) ou "A" (V = x,y,x,y,... pontos).</summary>
+    public sealed record PrimitivaPreviaInfo(string T, double[] V);
+
+    /// <summary>Critério da comparação de padrão (valor 0–1 e peso) exibido na janela de revisão.</summary>
+    public sealed record CriterioSimilaridadeInfo(string Nome, double Valor, double Peso, string Detalhe);
+
+    /// <summary>Forma lida na planta e o que a memória achou dela. <c>Previa</c> é o desenho lido; <c>PreviaFormaAprendida</c>, o da forma comparada.</summary>
+    public sealed record DeteccaoFormaInfo(
+        string Id, string Titulo, string Origem, string Tratamento, string Detalhe,
+        string FormaId, string FormaNome, double Similaridade, bool Reconhecida, bool Validada,
+        string Motivo, string Padrao,
+        IReadOnlyList<PrimitivaPreviaInfo> Previa, IReadOnlyList<PrimitivaPreviaInfo> PreviaFormaAprendida,
+        IReadOnlyList<CriterioSimilaridadeInfo> Criterios,
+        double XM, double YM, double ZM, bool TemParede, bool Selecionavel);
+
+    public sealed record AnaliseFormasInfo(bool Sucesso, string Mensagem, int Candidatos, int Reconhecidos, IReadOnlyList<DeteccaoFormaInfo> Deteccoes);
+
     public interface IRevitBimBridge
     {
         /// <summary>Seleciona e enquadra no Revit os tubos (ElementIds) de uma linha da tabela de dimensionamento.</summary>
@@ -282,5 +311,26 @@ Task<NetworkCleanupResult> CleanGeneratedNetwork();
         Task<List<RevitFamilySymbolItem>> ListarTiposFamiliaPorFiltro(string categoriaFiltro);
         Task<EquipmentPlacement3DResult> InserirFamiliaNoPonto3D(Window ownerWindow, long symbolId, string? observacao = null);
         Task<RevitSewerManualPickResult?> ApontarTuboOuPontoEsgoto(Window ownerWindow, string finalidadeDescricao);
+        /// <summary>Nomes das bibliotecas de Água Fria encontradas em Familias\ (padrão "Agua Fria - Fabricante").</summary>
+        Task<List<string>> ListarBibliotecasAguaFria();
+        /// <summary>Carrega no projeto ativo o PipeType Soldável e o Joelho 90° Soldável LR da biblioteca escolhida.</summary>
+        Task<RevitBibliotecaCarregadaInfo> CarregarBibliotecaAguaFria(string nomeBiblioteca);
+        /// <summary>Lê DWG/IFC/Revit (agrupado ou explodido), reconhece formas pela memória aprendida e insere o Joelho LR da Amanco. fonte: Auto, Dwg, DwgExterno, Ifc, Revit.</summary>
+        Task<RevitReconhecimentoGeometriaInfo> DetectarEInserirBocaisAguaFria(string fonte, string? caminhoDwgExterno);
+        /// <summary>O usuário clica sobre a forma no Revit e ela é gravada na memória de formas com o nome informado.</summary>
+        Task<RevitReconhecimentoGeometriaInfo> EnsinarFormaAguaFria(string nomeForma, string tipoForma, string fonte, string? caminhoDwgExterno);
+        /// <summary>Ensinar Linhas Selecionadas: usa a seleção atual do Revit (ou pede para apontar linhas/arcos, inclusive em DWG) e grava a assinatura conjunta.</summary>
+        Task<RevitReconhecimentoGeometriaInfo> EnsinarLinhasSelecionadasAguaFria(string nomeForma, string tipoForma);
+        Task<List<FormaAprendidaInfo>> ListarFormasAprendidasAguaFria();
+        Task<RevitReconhecimentoGeometriaInfo> DefinirValidacaoFormaAguaFria(string id, bool validada);
+        Task<RevitReconhecimentoGeometriaInfo> RemoverFormaAguaFria(string id);
+        /// <summary>Janela de revisão: lê as fontes e compara com a memória SEM inserir; devolve as detecções com desenho normalizado e motivo.</summary>
+        Task<AnaliseFormasInfo> AnalisarFormasAguaFria(string fonte, string? caminhoDwgExterno);
+        /// <summary>Seleciona (se possível) e enquadra no Revit a detecção escolhida na janela de revisão.</summary>
+        Task<RevitReconhecimentoGeometriaInfo> FocarDeteccaoAguaFria(string idDeteccao);
+        /// <summary>Ensina a detecção escolhida como amostra da forma indicada (sem clicar no Revit).</summary>
+        Task<RevitReconhecimentoGeometriaInfo> EnsinarDeteccaoAguaFria(string idDeteccao, string nomeForma, string tipoForma);
+        /// <summary>Insere o Joelho LR da Amanco nas detecções indicadas (vazio = todas as reconhecidas), sem duplicar no mesmo ponto.</summary>
+        Task<RevitReconhecimentoGeometriaInfo> InserirBocaisDeteccoesAguaFria(IReadOnlyList<string> idsDeteccoes);
 }
 }

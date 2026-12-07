@@ -36,5 +36,8 @@ with zipfile.ZipFile("SmartHidro_Revit2026.zip", "w", zipfile.ZIP_DEFLATED) as z
             zf.write(full, os.path.relpath(full, "dist/pacote").replace(os.sep, "/"))
 PY
 
+# SHA-256 do pacote (o AtualizarSmartHidro.exe confere este hash antes de instalar um download)
+sha256sum SmartHidro_Revit2026.zip > SmartHidro_Revit2026.zip.sha256
+
 rm -rf dist
 echo "✅ Pacote gerado: $(pwd)/SmartHidro_Revit2026.zip"
