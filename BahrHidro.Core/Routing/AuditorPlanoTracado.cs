@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace BahrHidro.Core.Routing
 {
-    public enum TipoFalhaPlano { PontaSolta, ExcessoDePontas, TeSemCorrida, TeNaoPrevisto, TeSemTresPontas, Sobreposicao, Cruzamento, TrechoCurto, ForaDoAmbiente }
+    public enum TipoFalhaPlano { PontaSolta, ExcessoDePontas, TeSemCorrida, TeNaoPrevisto, TeSemTresPontas, Sobreposicao, Cruzamento, TrechoCurto, ForaDoAmbiente, AreaNaoHidraulica }
 
     /// <summary>Defeito topológico do plano, com o ponto e os trechos envolvidos.</summary>
     public sealed record FalhaPlano(TipoFalhaPlano Tipo, Ponto3 Ponto, string Mensagem);
@@ -157,6 +157,12 @@ namespace BahrHidro.Core.Routing
                         double f = (double)k / n;
                         double x = a.X + (b.X - a.X) * f, y = a.Y + (b.Y - a.Y) * f, z = a.Z + (b.Z - a.Z) * f;
                         var sit = GeometriaAmbiente.Classificar(ambientes, x, y, z, tolM);
+                        if (sit == GeometriaAmbiente.Situacao.Valido && EmAmbienteNaoHidraulico(ambientes, s.Rotulo, x, y, z, tolM))
+                        {
+                            falhas.Add(new(TipoFalhaPlano.AreaNaoHidraulica, new Ponto3(x, y, z), $"'{s.Rotulo}' passa por ambiente sem aparelho em {Fmt(new Ponto3(x, y, z))}."));
+                            falhou = true;
+                            continue;
+                        }
                         if (sit is GeometriaAmbiente.Situacao.Externo or GeometriaAmbiente.Situacao.ForaDeTodos)
                         {
                             string onde = sit == GeometriaAmbiente.Situacao.Externo ? "dentro de área externa" : "fora de qualquer ambiente interno";
@@ -166,6 +172,21 @@ namespace BahrHidro.Core.Routing
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Ponto em ambiente interno que existe mas não é hidráulico (sem aparelho no pavimento). Só coluna/prumada/descida é julgada; barrilete e
+        /// distribuição no forro (a menos de 0,30 m do topo do ambiente) passam. Ambiente com <c>Hidraulico = true</c> (padrão) nunca falha.
+        /// </summary>
+        private static bool EmAmbienteNaoHidraulico(IReadOnlyList<AmbienteCena> ambientes, string rotulo, double x, double y, double z, double tolM)
+        {
+            var dentro = GeometriaAmbiente.NaCota(ambientes, z)
+                .Where(a => !a.Externo && (GeometriaAmbiente.Contem(a.Contorno, x, y) || GeometriaAmbiente.DistanciaAoContorno(a.Contorno, x, y) <= tolM)).ToList();
+            if (dentro.Count == 0 || dentro.Any(a => a.Hidraulico)) return false;
+            bool coluna = rotulo.StartsWith("Coluna", StringComparison.Ordinal) || rotulo.Contains("prumada", StringComparison.OrdinalIgnoreCase)
+                          || rotulo.Contains("descida", StringComparison.OrdinalIgnoreCase);
+            if (coluna) return true;
+            return dentro.All(a => z < a.ZMaxM - 0.30 - 1e-6);   // distribuição no forro não é julgada; no meio do cômodo, sim
         }
 
         public static string Resumo(IReadOnlyList<FalhaPlano> falhas)

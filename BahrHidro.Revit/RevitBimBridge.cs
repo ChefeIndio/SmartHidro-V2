@@ -437,7 +437,7 @@ namespace BahrHidro.Revit
                     {
                         if (!System.IO.File.Exists(caminho) || !caminho.EndsWith(".rfa", StringComparison.OrdinalIgnoreCase))
                         { falhas.Add($"{System.IO.Path.GetFileName(caminho)}: não é um arquivo .rfa existente"); continue; }
-                        bool carregou = doc.LoadFamily(caminho, new OpcoesCarregarFamilia(), out Family famCarregada);
+                        bool carregou = doc.LoadFamily(caminho, new OpcoesCarregarFamilia(), out Family? famCarregada);
                         if (carregou) novas++; else jaExistiam++;
                         famCarregada ??= new FilteredElementCollector(doc).OfClass(typeof(Family)).Cast<Family>()
                             .FirstOrDefault(f => string.Equals(f.Name, System.IO.Path.GetFileNameWithoutExtension(caminho), StringComparison.OrdinalIgnoreCase));

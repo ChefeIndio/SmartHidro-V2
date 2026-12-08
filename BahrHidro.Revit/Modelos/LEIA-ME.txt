@@ -1,0 +1,2 @@
+Coloque aqui smarthidro_pontos.onnx e classes.json (gerados por preparar_e_treinar.py).
+Esta pasta e copiada para a saida do build em Modelos\ e lida pelo ReconhecedorVisualOnnxService.

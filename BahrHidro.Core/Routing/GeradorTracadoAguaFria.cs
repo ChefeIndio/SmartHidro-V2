@@ -8,6 +8,8 @@ namespace BahrHidro.Core.Routing
 {
     public sealed class OpcoesTracadoAF
     {
+        /// <summary>Light Steel Framing: distribuição horizontal no entreforro e descidas verticais retas dentro da parede. false = alvenaria (comportamento anterior).</summary>
+        public bool ModoLsf { get; init; }
         public OpcoesCotas Cotas { get; init; } = new();
         /// <summary>Custo do roteador. Na rede embutida o trecho aéreo (fora da alvenaria) custa 11× o trecho na parede (γ = 10).</summary>
         public OpcoesRoteamento Roteamento { get; init; } = new() { PenalidadeForaParede = PenalidadeForaParedePadrao };
@@ -90,6 +92,7 @@ namespace BahrHidro.Core.Routing
             ArgumentNullException.ThrowIfNull(cena);
             if (cena.Aparelhos.Count == 0) throw new ArgumentException("Nenhum aparelho na cena.", nameof(cena));
             op ??= new OpcoesTracadoAF();
+            if (op.ModoLsf) return GeradorTracadoLsf.Gerar(cena, op);
 
             var vds = cena.Aparelhos.Where(a => RegraDescarga.Classificar(a) == TipoDescarga.ValvulaDescarga).ToList();
             if (vds.Count == 0) return GerarArvore(cena, op);
@@ -593,6 +596,18 @@ namespace BahrHidro.Core.Routing
                     segmentos.Add(new SegmentoTracado(rot, op.Sistema, op.DiametroMm, 0, limpo, pIdx == 0 && term.Par == null ? a.Id : null));
                     sistemaRot++;
                 }
+            }
+
+            // aparelho que fica no meio de um tronco (a árvore passa pelo conector dele) não ganha trecho próprio: o trecho seguinte nasce no
+            // conector e leva o id dele (ponta livre aceita pelo auditor e ligada pelo Construtor); o anterior termina ali, no mesmo ponto
+            var comTrecho = new HashSet<string>(segmentos.Where(sg => sg.AparelhoId != null).Select(sg => sg.AparelhoId!));
+            foreach (var tm in termos)
+            {
+                if (comTrecho.Contains(tm.A.Id)) continue;
+                int idx = segmentos.FindIndex(sg => sg.AparelhoId == null && sg.Pontos.Count >= 2 && sg.Rotulo.StartsWith(op.Sistema + " - ", StringComparison.Ordinal)
+                    && !sg.Rotulo.Contains("prumada", StringComparison.Ordinal) && !sg.Rotulo.EndsWith("alimentação", StringComparison.Ordinal)
+                    && Math.Sqrt((sg.Pontos[0].X - tm.A.X) * (sg.Pontos[0].X - tm.A.X) + (sg.Pontos[0].Y - tm.A.Y) * (sg.Pontos[0].Y - tm.A.Y)) <= 0.35);
+                if (idx >= 0) { segmentos[idx] = segmentos[idx] with { AparelhoId = tm.A.Id }; comTrecho.Add(tm.A.Id); }
             }
 
             foreach (var seg in segmentos)

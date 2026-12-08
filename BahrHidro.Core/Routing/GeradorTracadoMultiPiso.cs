@@ -134,8 +134,18 @@ namespace BahrHidro.Core.Routing
                 {
                     // coluna única: o maior ambiente de cada pavimento; os demais ambientes têm descida própria
                     var principais = comRamal.GroupBy(p => p.Nome).Select(g => g.OrderByDescending(x => x.Outros.Count).First()).ToList();
+                    // pavimento cujo trecho da coluna única cairia em ambiente SEM aparelho (circulação, dormitório) ganha coluna própria
+                    var separados = new List<Piso>();
+                    if (cena.Ambientes is { Count: > 0 } && principais.Count > 1)
+                        foreach (var pp in principais.Skip(1).ToList())
+                            if (EixoEmAmbienteSemAparelho(cena.Ambientes, principais[0].SX, principais[0].SY, pp.Cota, out var nomeAmb))
+                            {
+                                principais.Remove(pp); separados.Add(pp);
+                                alertas.Add($"Coluna única pedida: o eixo da coluna cairia em ambiente sem aparelho ('{nomeAmb}') no {pp.Nome}; esse pavimento recebeu coluna própria a partir do barrilete.");
+                            }
                     grupos.Add(principais);
-                    grupos.AddRange(comRamal.Except(principais).Select(p => new List<Piso> { p }));
+                    grupos.AddRange(separados.Select(p => new List<Piso> { p }));
+                    grupos.AddRange(comRamal.Except(principais).Except(separados).Select(p => new List<Piso> { p }));
                 }
                 else if (op.Modo == ModoDistribuicaoVertical.RamificacaoNoBarrilete) grupos.AddRange(comRamal.Select(p => new List<Piso> { p }));
                 else
@@ -176,7 +186,7 @@ namespace BahrHidro.Core.Routing
             if (paradas.Count > 0)
             {
                 var alvoC = paradas.OrderBy(q => Dist(caixa.X, caixa.Y, q.X, q.Y)).First();
-                var (cdx, cdy) = EixoDominante(alvoC.X - caixa.X, alvoC.Y - caixa.Y);
+                var (cdx, cdy) = EixoDominante(alvoC.X - caixa.X, alvoC.Y - caixa.Y, cena.Paredes);
                 var piso0 = alvoC.Pisos[0];
                 var (ax, ay, ok) = GeradorTracadoAguaFria.AncorarNoTronco(cena with { Aparelhos = piso0.Outros, CotaPisoM = piso0.Cota }, ComPlanoFixo(op.Af, piso0.Ramal, 0.0), alvoC.X, alvoC.Y,
                     (x, y) => AceitaParada(x, y, caixa.X, caixa.Y, cdx, cdy, 0.30) && paradas.Where(o => !ReferenceEquals(o, alvoC)).All(o => Dist(o.X, o.Y, x, y) >= 0.30 - 1e-9)
@@ -219,7 +229,7 @@ namespace BahrHidro.Core.Routing
 
             // saída da caixa: registro geral antes da distribuição; sentido para a coluna mais próxima, sem passar sobre nenhuma coluna
             var alvo0 = paradas.OrderBy(q => Dist(caixa.X, caixa.Y, q.X, q.Y)).First();
-            var (dx, dy) = EixoDominante(alvo0.X - caixa.X, alvo0.Y - caixa.Y);
+            var (dx, dy) = EixoDominante(alvo0.X - caixa.X, alvo0.Y - caixa.Y, cena.Paredes);
             double along0 = (alvo0.X - caixa.X) * dx + (alvo0.Y - caixa.Y) * dy;
             double saidaM = Math.Max(SaidaMinimaM, Math.Min(op.SaidaCaixaM, along0 - ComprimentoMinimoTrecho.MinimoM));
             bool CorredorLivre(double ex, double ey, double l) => paradas.All(q =>
@@ -237,7 +247,7 @@ namespace BahrHidro.Core.Routing
 
             // barrilete em árvore (saída da caixa → topos das colunas), na cota do barrilete
             var ids = paradas.Select((q, k) => ($"col{k}", q.X, q.Y)).ToList();
-            var barrilete = RoteadorBarrilete.Rotear(h0, ids, (c.X, c.Y));
+            var barrilete = RoteadorBarrilete.RotearNoQuadro(h0, ids, (c.X, c.Y), AnguloDoPredio(cena.Paredes));
             int nTrecho = 0;
             foreach (var t in barrilete.Trechos)
                 segs.Add(new SegmentoTracado($"Barrilete - trecho {++nTrecho}", op.Af.Sistema, op.DiametroBarrileteMm, 0, t));
@@ -314,7 +324,7 @@ namespace BahrHidro.Core.Routing
                 zAtual = p.Ramal;
 
                 // ramal do pavimento, a partir do pé da coluna / tê de derivação
-                var (ex, ey) = EixoDominante(Media(p.Outros, a => a.X) - q.X, Media(p.Outros, a => a.Y) - q.Y);
+                var (ex, ey) = EixoDominante(Media(p.Outros, a => a.X) - q.X, Media(p.Outros, a => a.Y) - q.Y, cena.Paredes);
                 var origem = new OrigemCena($"Coluna {p.Nome}", q.X, q.Y, p.Ramal, ex, ey);
                 var cenaPiso = cena with { Aparelhos = p.Outros, CotaPisoM = p.Cota, Origem = origem };
                 var plano = GeradorTracadoAguaFria.Gerar(cenaPiso, ComPlanoFixo(op.Af, p.Ramal, 0.0));
@@ -584,11 +594,46 @@ namespace BahrHidro.Core.Routing
             return pisos.OrderByDescending(p => p.Cota).ToList();
         }
 
+        /// <summary>O ponto, na altura do pavimento, está só em ambientes internos sem aparelho (nenhum hidráulico)? Cenas sem marcação (Hidraulico padrão) nunca disparam.</summary>
+        private static bool EixoEmAmbienteSemAparelho(IReadOnlyList<AmbienteCena> ambientes, double x, double y, double cotaPisoM, out string nome)
+        {
+            nome = "";
+            var dentro = GeometriaAmbiente.NaCota(ambientes, cotaPisoM + 1.0, 0)
+                .Where(a => !a.Externo && (GeometriaAmbiente.Contem(a.Contorno, x, y) || GeometriaAmbiente.DistanciaAoContorno(a.Contorno, x, y) <= GeometriaAmbiente.ToleranciaPadraoM)).ToList();
+            if (dentro.Count == 0 || dentro.Any(a => a.Hidraulico)) return false;
+            nome = dentro[0].Nome;
+            return true;
+        }
+
         /// <summary>
         /// Posição do shaft/parede hidráulica do pavimento: centro de carga (ponderado pelos pesos) levado ao eixo da parede mais próxima,
         /// do lado do ambiente (meia espessura + 5 cm). Sem parede, o próprio centro de carga.
         /// </summary>
-        public static (double X, double Y) Shaft(IReadOnlyList<AparelhoCena> aparelhos, IReadOnlyList<ParedeCena> paredes, double cotaPisoM)
+        public static (double X, double Y) Shaft(IReadOnlyList<AparelhoCena> aparelhos, IReadOnlyList<ParedeCena> paredes, double cotaPisoM, IReadOnlyList<AmbienteCena>? ambientes = null)
+        {
+            var calc = ShaftCentroideNaParede(aparelhos, paredes, cotaPisoM);
+            return ambientes is { Count: > 0 } ? ShaftNoAmbienteDoAparelho(calc, aparelhos, cotaPisoM, ambientes) : calc;
+        }
+
+        /// <summary>
+        /// Com ambientes: se o ponto calculado cai fora de todo ambiente hidráulico do pavimento (circulação, dormitório), vai para o ambiente
+        /// hidráulico cujos aparelhos somam mais peso, no ponto mais próximo do cálculo e recuado 0,25 m do contorno.
+        /// </summary>
+        private static (double X, double Y) ShaftNoAmbienteDoAparelho((double X, double Y) p, IReadOnlyList<AparelhoCena> aparelhos, double cotaPisoM, IReadOnlyList<AmbienteCena> ambientes)
+        {
+            var hid = ambientes.Where(a => !a.Externo && a.Hidraulico && cotaPisoM >= a.ZMinM - 1.0 && cotaPisoM <= a.ZMaxM - 0.5).ToList();
+            if (hid.Count == 0) return p;
+            const double tol = GeometriaAmbiente.ToleranciaPadraoM;
+            if (hid.Any(a => GeometriaAmbiente.Contem(a.Contorno, p.X, p.Y) || GeometriaAmbiente.DistanciaAoContorno(a.Contorno, p.X, p.Y) <= tol)) return p;
+            var alvo = hid.OrderByDescending(a => aparelhos.Where(f => GeometriaAmbiente.AparelhoNoAmbiente(a, f)).Sum(f => Math.Max(0.1, f.Peso))).First();
+            double x0 = alvo.Contorno.Min(q => q.X), x1 = alvo.Contorno.Max(q => q.X), y0 = alvo.Contorno.Min(q => q.Y), y1 = alvo.Contorno.Max(q => q.Y);
+            const double inset = 0.25;
+            double Clamp(double v, double lo, double hi) => hi - lo > 2 * inset ? Math.Clamp(v, lo + inset, hi - inset) : (lo + hi) / 2;
+            var q = (X: Clamp(p.X, x0, x1), Y: Clamp(p.Y, y0, y1));
+            return GeometriaAmbiente.Contem(alvo.Contorno, q.X, q.Y) ? q : p;
+        }
+
+        private static (double X, double Y) ShaftCentroideNaParede(IReadOnlyList<AparelhoCena> aparelhos, IReadOnlyList<ParedeCena> paredes, double cotaPisoM)
         {
             double w = aparelhos.Sum(a => Math.Max(0.1, a.Peso));
             double cx = aparelhos.Sum(a => a.X * Math.Max(0.1, a.Peso)) / w, cy = aparelhos.Sum(a => a.Y * Math.Max(0.1, a.Peso)) / w;
@@ -614,6 +659,36 @@ namespace BahrHidro.Core.Routing
 
         private static (double X, double Y) EixoDominante(double dx, double dy)
             => Math.Abs(dx) < 1e-6 && Math.Abs(dy) < 1e-6 ? (1.0, 0.0) : Math.Abs(dx) >= Math.Abs(dy) ? (Math.Sign(dx), 0.0) : (0.0, Math.Sign(dy));
+
+        /// <summary>
+        /// Ângulo (rad, módulo 90°) dos eixos do prédio: média, ponderada pelo comprimento, da direção das paredes (4θ para juntar 0/90/180/270).
+        /// Prédio alinhado aos eixos globais (ou sem paredes) devolve exatamente 0.
+        /// </summary>
+        internal static double AnguloDoPredio(IReadOnlyList<ParedeCena> paredes)
+        {
+            double sc = 0, ss = 0;
+            foreach (var w in paredes)
+            {
+                double l = w.Comprimento;
+                if (l < 0.3) continue;
+                double a = Math.Atan2(w.Y2 - w.Y1, w.X2 - w.X1) * 4;
+                sc += l * Math.Cos(a); ss += l * Math.Sin(a);
+            }
+            if (Math.Sqrt(sc * sc + ss * ss) < 1e-9) return 0;
+            double th = Math.Atan2(ss, sc) / 4;
+            double resto = Math.Abs(th % (Math.PI / 2));
+            return resto < 1e-6 || Math.PI / 2 - resto < 1e-6 ? 0 : th;
+        }
+
+        /// <summary>Eixo dominante no quadro do prédio (paredes inclinadas): a direção devolvida é paralela ou perpendicular às paredes.</summary>
+        private static (double X, double Y) EixoDominante(double dx, double dy, IReadOnlyList<ParedeCena> paredes)
+        {
+            double th = AnguloDoPredio(paredes);
+            if (th == 0) return EixoDominante(dx, dy);
+            double c = Math.Cos(th), s = Math.Sin(th);
+            var (ux, uy) = EixoDominante(dx * c + dy * s, -dx * s + dy * c);
+            return (ux * c - uy * s, ux * s + uy * c);
+        }
 
         /// <summary>
         /// Trecho de barrilete entre duas paradas que sempre SAI da parada no mesmo sentido em que chegou: assim o tê da coluna

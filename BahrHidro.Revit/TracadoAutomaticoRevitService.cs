@@ -75,7 +75,7 @@ namespace BahrHidro.Revit
             _handler.Pontos = pontos ?? new List<PontoTracadoItem>();
             var req = _externalEvent.Raise();
             return req == ExternalEventRequest.Accepted
-                ? "Comando de Traçado 3D enviado ao Revit 2026! Se nenhum aparelho estiver selecionado, selecione-os na tela do Revit."
+                ? "Comando de Traçado 3D enviado ao Revit 2026! Sem aparelhos informados/selecionados, o traçado usa direto os pontos de Joelho LR confirmados no reconhecimento; só se não houver nenhum, peça a seleção dos aparelhos na tela do Revit."
                 : $"Solicitação enviada ao Revit (Status: {req}).";
         }
 
@@ -132,6 +132,16 @@ namespace BahrHidro.Revit
                 }
             }
 
+            // Ponte com o reconhecimento: pontos de bocal (Joelho LR) confirmados/inseridos, marcados no modelo.
+            var pontosConfirmados = ReconhecedorGeometriaHidraulicaService.ColetarPontosBocalConfirmados(doc);
+            int pontosConfirmadosUsados = 0;
+            if (elementosAlvo.Count == 0 && pontosConfirmados.Count > 0)
+            {
+                foreach (var pc in pontosConfirmados)
+                    elementosAlvo.Add((pc.Elemento, pc.AlturaM, pc.Rotulo));
+                pontosConfirmadosUsados = pontosConfirmados.Count;
+            }
+
             if (elementosAlvo.Count == 0)
             {
                 try
@@ -151,7 +161,8 @@ namespace BahrHidro.Revit
                 }
                 catch
                 {
-                    return "Seleção cancelada. Selecione os aparelhos no Revit antes de clicar em Gerar Traçado.";
+                    return "Nenhum ponto de bocal (Joelho LR) confirmado foi encontrado no modelo e a seleção de aparelhos foi cancelada.\n" +
+                           "Use \"Detectar/Inserir bocais\" (ou a janela de revisão) antes do traçado, ou selecione os aparelhos no Revit e clique em Gerar Traçado.";
                 }
             }
 
@@ -402,6 +413,11 @@ namespace BahrHidro.Revit
                 $"• Pavimentos atendidos: {gruposPorNivel.Count} ({string.Join(", ", gruposPorNivel.Select(g => g.Nivel.Name))})\n" +
                 $"• Paredes atendidas: {paredesAtendidas}\n" +
                 $"• Aparelhos atendidos: {aparelhosAtendidos}\n" +
+                (pontosConfirmadosUsados > 0
+                    ? $"• Pontos de bocal (Joelho LR) confirmados: {pontosConfirmadosUsados} encontrado(s) no modelo, {aparelhosAtendidos} conectado(s) ao traçado\n"
+                    : pontosConfirmados.Count > 0
+                        ? $"• Pontos de bocal confirmados no modelo: {pontosConfirmados.Count} (não usados: há aparelhos informados/selecionados; limpe a seleção para usá-los)\n"
+                        : "") +
                 $"• Trechos de tubo criados no eixo da parede: {tubosCriados}\n" +
                 $"• Conexões (Joelhos/Tês) aplicadas: {conexoesCriadas}" +
                 (semNivel > 0 ? $"\n\n⚠ {semNivel} elemento(s) sem pavimento identificável foram ignorados." : "");

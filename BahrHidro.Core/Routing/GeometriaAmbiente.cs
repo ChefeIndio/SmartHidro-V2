@@ -51,6 +51,24 @@ namespace BahrHidro.Core.Routing
         public static IEnumerable<AmbienteCena> NaCota(IEnumerable<AmbienteCena> ambientes, double z, double folgaM = 0.30)
             => ambientes.Where(a => z >= a.ZMinM - folgaM && z <= a.ZMaxM + folgaM);
 
+        /// <summary>Tolerância única (m) de borda de ambiente usada na classificação, no auditor e no shaft.</summary>
+        public const double ToleranciaPadraoM = 0.25;
+
+        /// <summary>
+        /// Marca como hidráulico o ambiente que tem aparelho no MESMO pavimento: aparelho dentro do contorno (ou a até a tolerância da borda) e
+        /// com o piso na faixa do ambiente. A base do ambiente pode estar rebaixada até 1,00 m abaixo do piso do aparelho; o aparelho precisa
+        /// estar ao menos 0,50 m abaixo do topo do ambiente (aparelho no nível de cima não marca o ambiente de baixo). Sem ambientes devolve como veio.
+        /// </summary>
+        public static IReadOnlyList<AmbienteCena>? MarcarHidraulicos(IReadOnlyList<AmbienteCena>? ambientes, IReadOnlyList<AparelhoCena> aparelhos)
+        {
+            if (ambientes == null || ambientes.Count == 0) return ambientes;
+            return ambientes.Select(a => a with { Hidraulico = a.Externo ? false : aparelhos.Any(f => AparelhoNoAmbiente(a, f)) }).ToList();
+        }
+
+        internal static bool AparelhoNoAmbiente(AmbienteCena a, AparelhoCena f)
+            => f.CotaPisoM >= a.ZMinM - 1.0 && f.CotaPisoM <= a.ZMaxM - 0.5
+               && (Contem(a.Contorno, f.X, f.Y) || DistanciaAoContorno(a.Contorno, f.X, f.Y) <= ToleranciaPadraoM);
+
         public enum Situacao { SemAmbienteNaCota, Valido, Externo, ForaDeTodos }
 
         /// <summary>

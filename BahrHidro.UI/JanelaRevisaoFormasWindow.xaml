@@ -81,11 +81,13 @@
                     <ComboBoxItem Content="Pia de Cozinha" />
                     <ComboBoxItem Content="Tanque" />
                     <ComboBoxItem Content="Máquina de Lavar" />
+                    <ComboBoxItem Content="Parede" />
                 </ComboBox>
                 <TextBlock Text="Tipo:" FontSize="12" FontWeight="SemiBold" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,6,6" />
                 <ComboBox x:Name="CmbTipo" Width="150" IsEditable="True" Text="Aparelho sanitário" Margin="0,0,14,6">
                     <ComboBoxItem Content="Aparelho sanitário" />
                     <ComboBoxItem Content="Bocal de parede" />
+                    <ComboBoxItem Content="Parede" />
                     <ComboBoxItem Content="Outro" />
                 </ComboBox>
                 <CheckBox x:Name="ChkAutoFocar" Content="Focar no Revit ao selecionar" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,6"
@@ -95,8 +97,8 @@
                 <Button x:Name="BtnRemover" Content="✖ Remover forma" Style="{StaticResource BtnPerigo}" Click="Remover_Click" ToolTip="Apaga a forma aprendida da seleção da memória." />
                 <Button x:Name="BtnEnsinarClique" Content="Ensinar por clique no Revit" Style="{StaticResource Btn}" Click="EnsinarClique_Click" ToolTip="Clique sobre a forma no Revit (bloco, grupo, elemento ou desenho explodido)." />
                 <Button x:Name="BtnEnsinarLinhas" Content="Ensinar linhas selecionadas" Style="{StaticResource Btn}" Click="EnsinarLinhas_Click" ToolTip="Use a seleção atual do Revit (ou aponte várias linhas/arcos, inclusive em DWG)." />
-                <Button x:Name="BtnEnsinarDeteccao" Content="Ensinar esta detecção" Style="{StaticResource Btn}" Click="EnsinarDeteccao_Click" ToolTip="Grava a detecção escolhida na lista como amostra do nome informado, sem clicar no Revit." />
-                <Button x:Name="BtnInserirSel" Content="Inserir bocal(is) selecionado(s)" Style="{StaticResource BtnPrimario}" Click="InserirSelecionadas_Click" ToolTip="Insere o Joelho LR da Amanco nas detecções escolhidas, sem duplicar no mesmo ponto." />
+                <Button x:Name="BtnEnsinarDeteccao" Content="Ensinar esta detecção" Style="{StaticResource Btn}" Click="EnsinarDeteccao_Click" ToolTip="Grava a detecção escolhida na lista como amostra do nome informado, sem clicar no Revit. Em uma detecção ▭ Parede, ensina o padrão &quot;Parede&quot;." />
+                <Button x:Name="BtnInserirSel" Content="Inserir bocal(is) selecionado(s)" Style="{StaticResource BtnPrimario}" Click="InserirSelecionadas_Click" ToolTip="Insere o Joelho LR da Amanco nas detecções escolhidas, sem duplicar no mesmo ponto. Paredes (▭) são só referência de posição e não recebem joelho." />
                 <Button x:Name="BtnInserirTodos" Content="Inserir todos os reconhecidos" Style="{StaticResource BtnPrimario}" Click="InserirTodos_Click" ToolTip="Insere o Joelho LR da Amanco em todas as detecções reconhecidas, sem duplicar no mesmo ponto." />
             </WrapPanel>
         </Border>
@@ -126,6 +128,11 @@
                                                     <DataTrigger Binding="{Binding Reconhecida}" Value="True">
                                                         <Setter Property="FontWeight" Value="SemiBold" />
                                                         <Setter Property="Foreground" Value="#14532D" />
+                                                    </DataTrigger>
+                                                    <!-- ▭ Parede detectada por geometria: referência de posição, nunca recebe joelho -->
+                                                    <DataTrigger Binding="{Binding Tratamento}" Value="parede">
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                        <Setter Property="Foreground" Value="#5B21B6" />
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>

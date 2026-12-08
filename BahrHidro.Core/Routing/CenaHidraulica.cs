@@ -26,8 +26,9 @@ namespace BahrHidro.Core.Routing
     /// <summary>
     /// Ambiente (Room do Revit) em planta, em metros. <c>Externo</c> = área que não recebe tubulação embutida (projeção de cobertura, jardim…).
     /// Contorno na face acabada das paredes, polígono fechado sem repetir o 1º ponto.
+    /// <c>Hidraulico</c> = o ambiente tem aparelho no seu pavimento (<see cref="GeometriaAmbiente.MarcarHidraulicos"/>); padrão true = não julga (compatível com cenas sem marcação).
     /// </summary>
-    public sealed record AmbienteCena(string Nome, IReadOnlyList<(double X, double Y)> Contorno, bool Externo, double ZMinM, double ZMaxM);
+    public sealed record AmbienteCena(string Nome, IReadOnlyList<(double X, double Y)> Contorno, bool Externo, double ZMinM, double ZMaxM, bool Hidraulico = true);
 
     /// <summary>Caixa alinhada aos eixos do projeto: porta, janela, pilar, viga, perfil de steel frame, duto.</summary>
     public sealed record ObstaculoCena(string Categoria, double MinX, double MaxX, double MinY, double MaxY, double MinZ, double MaxZ);

@@ -53,6 +53,7 @@ namespace BahrHidro.Revit
 
             var filesToLoad = new[] { elbowRfa, teeRfa, transRfa }
                 .Where(p => !string.IsNullOrWhiteSpace(p) && File.Exists(p))
+                .Select(p => p!)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
 

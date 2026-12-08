@@ -752,7 +752,7 @@ namespace BahrHidro.Revit
             // redes de outros sistemas já presentes (ex.: água fria ao traçar a quente): o Core escalona cotas e afastamentos para não interceptá-las
             var redesExistentes = multiPiso ? null : ExtratorCenaRevit.LerRedesExistentes(doc, systemTypeId, pisoM - 0.5, pisoM + 3.5);
             var cena = ExtratorCenaRevit.Extrair(contexto, pontos, pisoM, request.InitialDiameterMm, multiPiso ? null : origem, request.AvoidSteelFrameClashes, out var idParaPonto, redesExistentes);
-            cena = cena with { Ambientes = ExtratorCenaRevit.LerAmbientes(doc) };
+            cena = cena with { Ambientes = GeometriaAmbiente.MarcarHidraulicos(ExtratorCenaRevit.LerAmbientes(doc), cena.Aparelhos) };
 
             const double SeparacaoAguaQuenteM = 0.05;   // prancha: AQ corre paralela à AF, ~3–5 cm acima, na mesma parede
             const double SeparacaoAguaQuenteLateralM = 0.05;

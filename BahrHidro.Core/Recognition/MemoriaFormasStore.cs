@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 
 namespace BahrHidro.Core.Recognition
@@ -61,6 +62,8 @@ namespace BahrHidro.Core.Recognition
         public double RaioMedioCurvas { get; set; } = -1;
         /// <summary>Diâmetro do maior círculo / lado maior; -1 = não há círculo.</summary>
         public double RazaoCirculoMaior { get; set; } = -1;
+        /// <summary>Fração (0–1) do COMPRIMENTO do desenho que é arco/círculo; independe da quantidade de primitivas. -1 = não calculada.</summary>
+        public double FracCurvas { get; set; } = -1;
         /// <summary>Distância à parede / lado maior; -1 = sem parede por perto.</summary>
         public double DistParedeRel { get; set; } = -1;
         /// <summary>Ângulo entre o maior eixo e a parede (0–90°); -1 = sem parede.</summary>
@@ -95,6 +98,8 @@ namespace BahrHidro.Core.Recognition
         public double RaioMedioLinhas { get; set; } = -1;
         public double RaioMedioCurvas { get; set; } = -1;
         public double RazaoCirculoMaior { get; set; } = -1;
+        /// <summary>Fração do comprimento que é arco/círculo (memórias antigas: -1 = usa a composição por contagem).</summary>
+        public double FracCurvas { get; set; } = -1;
         public double DistParedeRel { get; set; } = -1;
         public double AnguloParedeGraus { get; set; } = -1;
         public int AmostrasPadrao { get; set; }
@@ -116,9 +121,11 @@ namespace BahrHidro.Core.Recognition
 
     public sealed class MemoriaFormasDados
     {
-        public int Versao { get; set; } = 3;
+        public int Versao { get; set; } = 4;
         /// <summary>A base inicial (Vaso Sanitario, Pia ou Cuba, Chuveiro) já foi criada uma vez; formas removidas não voltam.</summary>
         public bool BaseInicialAplicada { get; set; }
+        /// <summary>O padrão de referência "Parede" já foi criado uma vez; se o usuário removê-lo, não volta.</summary>
+        public bool BaseParedeAplicada { get; set; }
         public List<FormaAprendida> Formas { get; set; } = new();
     }
 
@@ -136,6 +143,10 @@ namespace BahrHidro.Core.Recognition
     public sealed class MemoriaFormasStore
     {
         public const double LimiarPadrao = 0.85;
+        /// <summary>Tipo/nome reservado: "Parede" é um padrão alongado/paralelo (sem tamanho rígido), não um bocal.</summary>
+        public const string TipoParede = "Parede";
+        /// <summary>Similaridade mínima de um par de linhas paralelas com o padrão "Parede".</summary>
+        public const double LimiarParede = 0.75;
         private static readonly CultureInfo Pt = CultureInfo.GetCultureInfo("pt-BR");
         private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
         private readonly object _lock = new();
@@ -193,7 +204,8 @@ namespace BahrHidro.Core.Recognition
                     }
                 }
                 bool baseCriada = AplicarBaseInicial();
-                if (novoArquivo || baseCriada) SalvarInterno();
+                bool paredeCriada = AplicarBaseParede();
+                if (novoArquivo || baseCriada || paredeCriada) SalvarInterno();
             }
         }
 
@@ -205,7 +217,18 @@ namespace BahrHidro.Core.Recognition
                 if (!_dados.Formas.Any(x => string.Equals(x.Nome, f.Nome, StringComparison.OrdinalIgnoreCase)))
                     _dados.Formas.Add(f);
             _dados.BaseInicialAplicada = true;
-            _dados.Versao = 3;
+            _dados.Versao = 4;
+            return true;
+        }
+
+        /// <summary>Cria (uma única vez por arquivo de memória) o padrão de referência "Parede" (duas linhas paralelas alongadas).</summary>
+        private bool AplicarBaseParede()
+        {
+            if (_dados.BaseParedeAplicada) return false;
+            if (!_dados.Formas.Any(x => EhParede(x)))
+                _dados.Formas.Add(BaseInicialFormas.CriarParede());
+            _dados.BaseParedeAplicada = true;
+            _dados.Versao = 4;
             return true;
         }
 
@@ -228,6 +251,7 @@ namespace BahrHidro.Core.Recognition
         public FormaAprendida Ensinar(string nome, string? tipo, DescritorGeometrico d, string tratamento, string origem)
         {
             if (string.IsNullOrWhiteSpace(nome)) throw new ArgumentException("Informe um nome para a forma.", nameof(nome));
+            if (EhParede(nome, tipo)) { nome = TipoParede; tipo = TipoParede; }   // um único padrão "Parede" na memória
             lock (_lock)
             {
                 var f = _dados.Formas.FirstOrDefault(x => string.Equals(x.Nome, nome.Trim(), StringComparison.OrdinalIgnoreCase));
@@ -253,6 +277,7 @@ namespace BahrHidro.Core.Recognition
                 f.RaioMedioLinhas = MediaOpc(np == 0 ? -1 : f.RaioMedioLinhas, d.RaioMedioLinhas, np);
                 f.RaioMedioCurvas = MediaOpc(np == 0 ? -1 : f.RaioMedioCurvas, d.RaioMedioCurvas, np);
                 f.RazaoCirculoMaior = MediaOpc(np == 0 ? -1 : f.RazaoCirculoMaior, d.RazaoCirculoMaior, np);
+                f.FracCurvas = MediaOpc(np == 0 ? -1 : f.FracCurvas, d.FracCurvas, np);
                 f.DistParedeRel = MediaOpc(np == 0 ? -1 : f.DistParedeRel, d.DistParedeRel, np);
                 f.AnguloParedeGraus = MediaOpc(np == 0 ? -1 : f.AnguloParedeGraus, d.AnguloParedeGraus, np);
                 f.AmostrasPadrao = np + 1;
@@ -321,7 +346,7 @@ namespace BahrHidro.Core.Recognition
             return m != null && m.Similaridade >= limiar ? m : null;
         }
 
-        /// <summary>Forma mais parecida, atingindo ou não o limiar (para explicar por que não foi reconhecida).</summary>
+        /// <summary>Forma de BOCAL mais parecida (o padrão "Parede" fica de fora), atingindo ou não o limiar (para explicar por que não foi reconhecida).</summary>
         public ResultadoMatchForma? MelhorCandidata(DescritorGeometrico d)
         {
             lock (_lock)
@@ -329,6 +354,7 @@ namespace BahrHidro.Core.Recognition
                 ResultadoMatchForma? melhor = null;
                 foreach (var f in _dados.Formas)
                 {
+                    if (EhParede(f)) continue;
                     var av = Avaliar(f, d);
                     // desempate: formas validadas pelo usuário ganham uma pequena preferência
                     if (melhor == null || av.Total + (f.Validada ? 0.02 : 0) > melhor.Similaridade + (melhor.Forma.Validada ? 0.02 : 0))
@@ -339,6 +365,90 @@ namespace BahrHidro.Core.Recognition
         }
 
         public static double Similaridade(FormaAprendida f, DescritorGeometrico d) => Avaliar(f, d).Total;
+
+        // ------------------------------------------------------------------------------------------------ parede
+
+        private static string Chave(string? s)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return "";
+            var sb = new StringBuilder();
+            foreach (char c in s.Trim().Normalize(NormalizationForm.FormD))
+                if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark) sb.Append(char.ToLowerInvariant(c));
+            return sb.ToString();
+        }
+
+        /// <summary>"Parede" (nome ou tipo) é o padrão de parede por geometria, não um bocal/aparelho.</summary>
+        public static bool EhParede(string? nome, string? tipo) => Chave(nome) == "parede" || Chave(tipo) == "parede";
+
+        public static bool EhParede(FormaAprendida f) => EhParede(f.Nome, f.Tipo);
+
+        /// <summary>Melhor padrão "Parede" para a leitura (a amostra real validada ganha uma pequena preferência), atingindo ou não o limiar.</summary>
+        public ResultadoMatchForma? MelhorCandidataParede(DescritorGeometrico d)
+        {
+            lock (_lock)
+            {
+                ResultadoMatchForma? melhor = null;
+                foreach (var f in _dados.Formas.Where(EhParede))
+                {
+                    var av = AvaliarParede(f, d);
+                    if (melhor == null || av.Total + (f.Validada ? 0.02 : 0) > melhor.Similaridade + (melhor.Forma.Validada ? 0.02 : 0))
+                        melhor = new ResultadoMatchForma(f, av.Total, av);
+                }
+                return melhor;
+            }
+        }
+
+        public ResultadoMatchForma? ReconhecerParede(DescritorGeometrico d, double limiar = LimiarParede)
+        {
+            var m = MelhorCandidataParede(d);
+            return m != null && m.Similaridade >= limiar ? m : null;
+        }
+
+        /// <summary>
+        /// Faixa de espessura (mm) usada para achar paredes por pares de linhas paralelas. Com "Parede" ensinada de verdade, parte da espessura
+        /// aprendida com ampla folga (0,5× a 2,2×); sem amostra real, usa uma faixa ampla (60–450 mm). Nunca é um valor rígido.
+        /// </summary>
+        public (double MinMm, double MaxMm) FaixaEspessuraParede()
+        {
+            lock (_lock)
+            {
+                var reais = _dados.Formas.Where(f => EhParede(f) && !f.BaseInicial && f.LadoMenorMm > 1).Select(f => f.LadoMenorMm).ToList();
+                if (reais.Count == 0) return (60, 450);
+                return (Math.Max(30, reais.Min() * 0.5), Math.Min(800, reais.Max() * 2.2));
+            }
+        }
+
+        /// <summary>
+        /// Compara um par de linhas paralelas com o padrão "Parede": alongamento (saturado, sem tamanho fixo), linhas paralelas ao maior eixo,
+        /// só linhas retas e espessura relativa (só quando há amostra real). Comprimento absoluto nunca entra.
+        /// </summary>
+        public static AvaliacaoSimilaridade AvaliarParede(FormaAprendida f, DescritorGeometrico d)
+        {
+            var itens = new List<ItemSimilaridade>();
+            void Add(string nome, double valor, double peso, string det) => itens.Add(new ItemSimilaridade(nome, Math.Clamp(valor, 0, 1), peso, det));
+
+            double aspF = f.LadoMenorMm > 0.001 ? f.LadoMaiorMm / f.LadoMenorMm : 10.0;
+            double alvo = Math.Clamp(aspF * 0.5, 3.0, 6.0);
+            Add("alongamento", (d.RazaoAspecto - 1.5) / (alvo - 1.5), 0.30,
+                $"{N(d.RazaoAspecto, 1)}:1 lida; parede típica a partir de {N(alvo, 1)}:1 (sem comprimento fixo)");
+
+            double Paralelas(double[] v) { double s = v.Sum(); return v.Length == 3 && s > 0.0001 ? v[0] / s : 0; }
+            double pD = Paralelas(d.PerfilDirecao), pF = f.PerfilDirecao.Length == 3 && f.PerfilDirecao.Sum() > 0.0001 ? Paralelas(f.PerfilDirecao) : 1.0;
+            Add("linhas paralelas", 1 - Math.Min(1, Math.Abs(pF - pD) / 0.5), 0.30, $"{Pc(pD)} das linhas paralelas ao maior eixo (aprendida: {Pc(pF)})");
+
+            double totD = d.TotalPrimitivas, totF = f.Linhas + f.Arcos + f.Circulos;
+            double lfD = totD > 0 ? d.Linhas / totD : 0, lfF = totF > 0 ? f.Linhas / totF : 1;
+            Add("só linhas retas", 1 - Math.Abs(lfF - lfD), 0.20, $"{Pc(lfD)} linhas retas (aprendida: {Pc(lfF)}); parede não tem arcos/círculos");
+
+            if (!f.BaseInicial && f.LadoMenorMm > 0.001 && d.LadoMenorMm > 0.001)
+            {
+                double r = Razao(f.LadoMenorMm, d.LadoMenorMm);
+                Add("espessura", r >= 0.5 ? 1 : r / 0.5, 0.20, $"{N(d.LadoMenorMm, 0)} mm lida × {N(f.LadoMenorMm, 0)} mm aprendida (aceita de 0,5× a 2×)");
+            }
+
+            double peso = itens.Sum(i => i.Peso);
+            return new AvaliacaoSimilaridade(peso > 0 ? itens.Sum(i => i.Valor * i.Peso) / peso : 0, itens);
+        }
 
         /// <summary>
         /// Compara PADRÕES: proporção, composição relativa (linhas/arcos/círculos), quantidade, perfil radial, posição de linhas e curvas,
@@ -351,14 +461,23 @@ namespace BahrHidro.Core.Recognition
             void Add(string nome, double valor, double peso, string det) => itens.Add(new ItemSimilaridade(nome, Math.Clamp(valor, 0, 1), peso, det));
 
             double aspF = f.LadoMenorMm > 0.001 ? f.LadoMaiorMm / f.LadoMenorMm : 1.0;
-            Add("proporção", Razao(aspF, d.RazaoAspecto), 0.18, $"{N(aspF, 2)}:1 aprendida × {N(d.RazaoAspecto, 2)}:1 lida");
+            Add("proporção", Razao(aspF, d.RazaoAspecto), 0.20, $"{N(aspF, 2)}:1 aprendida × {N(d.RazaoAspecto, 2)}:1 lida");
 
             double totF = f.Linhas + f.Arcos + f.Circulos, totD = d.TotalPrimitivas;
             double[] fracF = totF > 0 ? new[] { f.Linhas / totF, f.Arcos / totF, f.Circulos / totF } : new double[3];
             double[] fracD = totD > 0 ? new[] { d.Linhas / totD, d.Arcos / totD, d.Circulos / totD } : new double[3];
-            Add("composição", 1 - 0.5 * fracF.Zip(fracD, (a, b) => Math.Abs(a - b)).Sum(), 0.18,
-                $"{Pc(fracF[0])} linhas/{Pc(fracF[1])} arcos/{Pc(fracF[2])} círculos aprendida × {Pc(fracD[0])}/{Pc(fracD[1])}/{Pc(fracD[2])} lida");
-            Add("quantidade", Razao(totF, totD, 2.0), 0.07, $"≈{N(totF, 0)} primitivas aprendida × {N(totD, 0)} lida");
+            if (f.TemPadrao && f.FracCurvas >= 0 && d.FracCurvas >= 0)
+            {
+                // presença/distribuição de arcos e círculos medida pelo COMPRIMENTO: o mesmo desenho com 400 ou com 6 primitivas dá o mesmo valor
+                double v = 1 - Math.Min(1, Math.Abs(f.FracCurvas - d.FracCurvas) / 0.35);
+                if ((f.FracCurvas < 0.02) != (d.FracCurvas < 0.02)) v *= 0.5;   // um tem curvas e o outro não
+                Add("arcos e círculos", v, 0.18, $"{Pc(f.FracCurvas)} do traçado em curvas (aprendida) × {Pc(d.FracCurvas)} (lida)");
+            }
+            else
+                Add("composição", 1 - 0.5 * fracF.Zip(fracD, (a, b) => Math.Abs(a - b)).Sum(), 0.12,
+                    $"{Pc(fracF[0])} linhas/{Pc(fracF[1])} arcos/{Pc(fracF[2])} círculos aprendida × {Pc(fracD[0])}/{Pc(fracD[1])}/{Pc(fracD[2])} lida");
+            // a quantidade absoluta de primitivas quase não pesa (desenho detalhado × simplificado são o mesmo padrão)
+            Add("quantidade", 0.6 + 0.4 * Razao(totF, totD, 2.0), 0.02, $"≈{N(totF, 0)} primitivas aprendida × {N(totD, 0)} lida (peso mínimo)");
 
             if (f.TemPadrao && d.PerfilRadial.Sum() > 0.0001)
                 Add("perfil radial", Hist(f.PerfilRadial, d.PerfilRadial), 0.17, "distribuição das curvas do centro à borda");
@@ -377,7 +496,7 @@ namespace BahrHidro.Core.Recognition
             if (f.TemPadrao && (fracF[0] > 0 || fracD[0] > 0))
             {
                 bool ambos = fracF[0] > 0 && fracD[0] > 0 && d.PerfilDirecao.Sum() > 0.0001 && f.PerfilDirecao.Sum() > 0.0001;
-                Add("direção das linhas", ambos ? Hist(f.PerfilDirecao, d.PerfilDirecao) : 0, 0.10,
+                Add("direção das linhas", ambos ? Hist(f.PerfilDirecao, d.PerfilDirecao) : 0, 0.12,
                     ambos ? "paralelas/perpendiculares/diagonais ao maior eixo" : "só um dos lados tem linhas");
             }
 
@@ -424,7 +543,7 @@ namespace BahrHidro.Core.Recognition
         /// <summary>Motivo do reconhecimento (ou do não reconhecimento) em linguagem clara.</summary>
         public static string ExplicarMotivo(ResultadoMatchForma? m, double limiar = LimiarPadrao)
         {
-            if (m == null) return "a memória está vazia: não há padrão aprendido para comparar.";
+            if (m == null) return "a memória não tem nenhum padrão de bocal/aparelho aprendido para comparar (o padrão \"Parede\" é tratado à parte).";
             var itens = m.Avaliacao?.Itens ?? Array.Empty<ItemSimilaridade>();
             if (m.Similaridade >= limiar)
                 return $"padrão semelhante a \"{m.Forma.Nome}\" ({m.Similaridade.ToString("P0", Pt)}; mínimo {limiar.ToString("P0", Pt)}): " +
@@ -439,6 +558,10 @@ namespace BahrHidro.Core.Recognition
         /// <summary>Descrição curta (uma linha) do padrão aprendido, para a lista.</summary>
         public static string Descrever(FormaAprendida f)
         {
+            if (EhParede(f))
+                return $"Padrão de PAREDE: duas linhas paralelas e alongadas (espessura de referência ≈{N(f.LadoMenorMm, 0)} mm; comprimento livre). " +
+                       "Usada para achar paredes em DWG explodido/bloco, IFC ou vínculo e posicionar o Joelho LR." +
+                       (f.BaseInicial ? " (base inicial: ensine uma parede real para refinar)" : "");
             double asp = f.LadoMenorMm > 0.001 ? f.LadoMaiorMm / f.LadoMenorMm : 1.0;
             double tot = f.Linhas + f.Arcos + f.Circulos;
             string parede = f.DistParedeRel >= 0 ? $"parede a {N(f.DistParedeRel, 2)}× o lado maior" : "sem parede próxima";
@@ -453,6 +576,19 @@ namespace BahrHidro.Core.Recognition
         /// <summary>Descrição detalhada e multilinha do padrão aprendido (aba de memória).</summary>
         public static string DescreverDetalhado(FormaAprendida f)
         {
+            if (EhParede(f))
+            {
+                var lp = new List<string>
+                {
+                    $"Forma \"{f.Nome}\" [{TipoParede}] — {f.Amostras} amostra(s), {StatusValidacao(f)}.",
+                    "• Padrão: duas (ou mais) linhas retas paralelas ao maior eixo, bem alongadas; sem arcos nem círculos.",
+                    $"• Espessura de referência: ≈{N(f.LadoMenorMm, 0)} mm (aceita de 0,5× a 2,2× ao procurar paredes). O comprimento NÃO é fixo.",
+                    "• Uso: paredes detectadas por esse padrão (DWG explodido/bloco, IFC, vínculo) servem de referência ao posicionar o Joelho LR quando não há parede nativa do Revit por perto."
+                };
+                if (f.BaseInicial) lp.Add("• BASE INICIAL: padrão de referência do plugin. Ensine uma parede real (por clique ou linhas selecionadas) com o nome \"Parede\" para substituí-lo.");
+                else if (f.Tratamentos.Count > 0) lp.Add($"• Lida como: {string.Join(" e ", f.Tratamentos)}.");
+                return string.Join(Environment.NewLine, lp);
+            }
             double asp = f.LadoMenorMm > 0.001 ? f.LadoMaiorMm / f.LadoMenorMm : 1.0;
             var l = new List<string>
             {
@@ -570,6 +706,7 @@ namespace BahrHidro.Core.Recognition
             if (d.RazaoAspecto < 1.2) { double o = (dir[0] + dir[1]) / 2.0; dir[0] = o; dir[1] = o; }
             d.PerfilDirecao = dir;
             d.RazaoCirculoMaior = rMaxCirc >= 0 ? 2 * rMaxCirc * R / ladoMaiorMm : -1;
+            d.FracCurvas = wTot > 0 ? wC / wTot : -1;
             return d;
         }
 
@@ -623,11 +760,20 @@ namespace BahrHidro.Core.Recognition
                 LadoMaiorMm = maior, LadoMenorMm = menor,
                 Linhas = d.Linhas, Arcos = d.Arcos, Circulos = d.Circulos,
                 PerfilRadial = d.PerfilRadial, PerfilDirecao = d.PerfilDirecao,
-                RaioMedioLinhas = d.RaioMedioLinhas, RaioMedioCurvas = d.RaioMedioCurvas, RazaoCirculoMaior = d.RazaoCirculoMaior,
+                RaioMedioLinhas = d.RaioMedioLinhas, RaioMedioCurvas = d.RaioMedioCurvas, RazaoCirculoMaior = d.RazaoCirculoMaior, FracCurvas = d.FracCurvas,
                 AmostrasPadrao = 0, Amostras = 0, Previa = prims,
                 Tratamentos = new List<string> { "base inicial" },
                 Origens = new List<string> { "Base inicial (padrão de referência do plugin)" }
             };
+        }
+
+        /// <summary>Padrão de referência "Parede": duas linhas paralelas (3000 × 150 mm), apenas referência de proporção; o comprimento não é fixo.</summary>
+        public static FormaAprendida CriarParede()
+        {
+            var l = new List<PrimitivaNorm> { PrimitivaNorm.Linha(-1500, -75, 1500, -75), PrimitivaNorm.Linha(-1500, 75, 1500, 75) };
+            var f = Montar(MemoriaFormasStore.TipoParede, l);
+            f.Tipo = MemoriaFormasStore.TipoParede;
+            return f;
         }
 
         /// <summary>Formas de referência (vista em planta, maior eixo em X): Vaso Sanitario, Pia ou Cuba e Chuveiro.</summary>

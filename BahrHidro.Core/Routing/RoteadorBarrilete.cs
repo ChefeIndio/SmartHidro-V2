@@ -18,6 +18,23 @@ namespace BahrHidro.Core.Routing
     {
         /// <summary>Distância mínima entre o eixo do barrilete e o eixo de uma coluna pela qual ele não passa (raios DN40 + DN32 + 2 cm).</summary>
         public const double FolgaColunaM = 0.06;
+        /// <summary>
+        /// Roteia no quadro do prédio: gira entradas por -θ, roteia nos eixos (paralelos/perpendiculares às paredes) e gira o resultado de volta.
+        /// Com θ = 0 é exatamente <see cref="Rotear"/>.
+        /// </summary>
+        public static BarrileteRoteado RotearNoQuadro(Ponto3 raiz, IReadOnlyList<(string Id, double X, double Y)> colunas, (double X, double Y)? saidaDe, double anguloRad, OpcoesRoteamento? op = null)
+        {
+            if (anguloRad == 0) return Rotear(raiz, colunas, saidaDe, op);
+            double c = Math.Cos(anguloRad), s = Math.Sin(anguloRad);
+            (double X, double Y) Ent(double x, double y) => (x * c + y * s, -x * s + y * c);
+            Ponto3 Sai(Ponto3 p) => new(p.X * c - p.Y * s, p.X * s + p.Y * c, p.Z);
+            var r0 = Ent(raiz.X, raiz.Y);
+            var cols = colunas.Select(q => { var e = Ent(q.X, q.Y); return (q.Id, e.X, e.Y); }).ToList();
+            (double X, double Y)? sd = saidaDe is { } sdv ? Ent(sdv.X, sdv.Y) : null;
+            var r = Rotear(new Ponto3(r0.X, r0.Y, raiz.Z), cols, sd, op);
+            return new BarrileteRoteado(r.Trechos.Select(t => (IReadOnlyList<Ponto3>)t.Select(Sai).ToList()).ToList(), r.Tes.Select(Sai).ToList(), r.NaoLigadas);
+        }
+
 
         /// <param name="saidaDe">Ponto de onde vem a saída da caixa (o barrilete não pode voltar sobre ela).</param>
         public static BarrileteRoteado Rotear(Ponto3 raiz, IReadOnlyList<(string Id, double X, double Y)> colunas, (double X, double Y)? saidaDe = null, OpcoesRoteamento? op = null)

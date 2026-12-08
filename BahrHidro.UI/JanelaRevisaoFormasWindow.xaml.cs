@@ -111,8 +111,23 @@ namespace BahrHidro.UI
         private DeteccaoFormaInfo? DeteccaoAtual => LstDeteccoes.SelectedItem as DeteccaoFormaInfo;
         private FormaAprendidaInfo? FormaAtual => LstFormas.SelectedItem as FormaAprendidaInfo;
 
-        private string NomeInformado() => (CmbNome.Text ?? "").Trim();
-        private string TipoInformado() => (CmbTipo.Text ?? "").Trim();
+        private const string NomeParede = "Parede";
+        private bool _analisado;   // já houve ao menos uma análise nesta janela
+
+        /// <summary>Detecção de PAREDE por geometria (referência de posição do joelho; nunca recebe joelho).</summary>
+        private static bool EhParedeDet(DeteccaoFormaInfo d) => string.Equals(d.Tratamento, "parede", StringComparison.OrdinalIgnoreCase);
+
+        private string TipoInformado()
+        {
+            string t = (CmbTipo.Text ?? "").Trim();
+            return string.Equals((CmbNome.Text ?? "").Trim(), NomeParede, StringComparison.OrdinalIgnoreCase) ? NomeParede : t;   // nome "Parede" => tipo Parede
+        }
+
+        private string NomeInformado()
+        {
+            string n = (CmbNome.Text ?? "").Trim();
+            return n.Length == 0 && string.Equals((CmbTipo.Text ?? "").Trim(), NomeParede, StringComparison.OrdinalIgnoreCase) ? NomeParede : n;   // tipo Parede sem nome => "Parede"
+        }
 
         // ---------------------------------------------------------------- memória de formas
 
@@ -153,7 +168,10 @@ namespace BahrHidro.UI
                 _deteccoes.Clear();
                 foreach (var d in r.Deteccoes) _deteccoes.Add(d);
                 _atualizandoLista = false;
-                TxtResumoAnalise.Text = r.Sucesso ? $"{r.Candidatos} forma(s) lida(s); {r.Reconhecidos} reconhecida(s) pela memória." : "Sem detecções.";
+                _analisado = true;
+                TxtResumoAnalise.Text = r.Sucesso
+                    ? $"{r.Candidatos} forma(s) lida(s); {r.Reconhecidos} reconhecida(s) pela memória; {_deteccoes.Count(d => !EhParedeDet(d))} sugestão(ões) forte(s) listada(s)."
+                    : "Sem detecções.";
                 Mostrar(r.Mensagem, r.Sucesso);
                 TabLista.SelectedIndex = 0;
                 await RecarregarFormasAsync(null);
@@ -183,7 +201,12 @@ namespace BahrHidro.UI
             AtualizarVisao();
             var d = DeteccaoAtual;
             if (d == null) return;
-            if (!string.IsNullOrWhiteSpace(d.FormaNome)) CmbNome.Text = d.FormaNome;
+            if (EhParedeDet(d)) { CmbNome.Text = NomeParede; CmbTipo.Text = NomeParede; }
+            else
+            {
+                if (!string.IsNullOrWhiteSpace(d.FormaNome)) CmbNome.Text = d.FormaNome;
+                if (string.Equals((CmbTipo.Text ?? "").Trim(), NomeParede, StringComparison.OrdinalIgnoreCase)) CmbTipo.Text = "Aparelho sanitário";   // saiu de uma parede para um bocal
+            }
             if (ChkAutoFocar.IsChecked == true) await FocarAsync(d, silencioso: true);
         }
 
@@ -206,9 +229,11 @@ namespace BahrHidro.UI
                 {
                     _previa = Array.Empty<PrimitivaPreviaInfo>(); _previaFundo = Array.Empty<PrimitivaPreviaInfo>();
                     TxtTituloPrevia.Text = "Desenho entendido pelo plugin";
-                    TxtLegenda.Text = _deteccoes.Count == 0 ? "Clique em \"Analisar planta\" para listar as formas encontradas." : "Selecione uma detecção na lista.";
-                    TxtExplicacao.Text = _deteccoes.Count == 0
-                        ? "Nenhuma análise feita ainda.\n\nClique em \"Analisar planta\": o plugin lê DWG (agrupado ou explodido), IFC e elementos do Revit, compara cada forma pelo PADRÃO geométrico (sem depender de tamanho em mm) e mostra aqui o desenho do que entendeu."
+                    TxtLegenda.Text = _deteccoes.Count == 0 ? (_analisado ? "Nenhuma sugestão forte nesta análise." : "Clique em \"Analisar planta\" para listar as formas encontradas.") : "Selecione uma detecção na lista.";
+                    TxtExplicacao.Text = _deteccoes.Count == 0 && _analisado
+                        ? "Nenhuma forma teve correspondência forte com uma forma validada da memória, então a lista ficou vazia de propósito (sem palpites fracos).\n\nVeja o resumo numérico na mensagem acima. Para ensinar: \"Ensinar por clique no Revit\" (clique sobre o aparelho) ou \"Ensinar linhas selecionadas\". Depois marque \"Está certo\" e analise de novo.\n\nO escopo é a seleção atual do Revit; sem seleção, só a vista ativa."
+                        : _deteccoes.Count == 0
+                        ? "Nenhuma análise feita ainda.\n\nClique em \"Analisar planta\": o plugin lê DWG (agrupado ou explodido), IFC e elementos do Revit, compara cada forma pelo PADRÃO geométrico (sem depender de tamanho em mm) e mostra aqui só as sugestões fortes, com o desenho do que entendeu. O escopo é a seleção atual do Revit; sem seleção, só a vista ativa."
                         : "Selecione uma detecção para ver o desenho, o motivo do reconhecimento e os critérios.";
                 }
                 else
@@ -216,7 +241,9 @@ namespace BahrHidro.UI
                     _previa = d.Previa;
                     _previaFundo = d.PreviaFormaAprendida;
                     TxtTituloPrevia.Text = d.Titulo;
-                    TxtLegenda.Text = (d.PreviaFormaAprendida.Count > 0
+                    TxtLegenda.Text = EhParedeDet(d)
+                        ? "▭ PAREDE por geometria — azul: as duas linhas paralelas que o plugin entendeu como parede (a parede aparece fina e comprida).  Laranja tracejado: o padrão \"Parede\" aprendido.  O comprimento real não importa, só o padrão alongado/paralelo."
+                        : (d.PreviaFormaAprendida.Count > 0
                         ? "Azul: o que o plugin entendeu da planta.  Laranja tracejado: a forma aprendida comparada (\"" + d.FormaNome + "\").  "
                         : "Azul: o que o plugin entendeu da planta (sem forma aprendida para comparar).  ")
                         + "O desenho é normalizado: o tamanho real não importa, só o padrão.";
@@ -225,7 +252,8 @@ namespace BahrHidro.UI
                     sb.AppendLine();
                     sb.AppendLine("PADRÃO IDENTIFICADO (sem depender de tamanho)");
                     sb.AppendLine(d.Padrao + ".");
-                    sb.AppendLine(d.TemParede ? "Há parede a menos de 1,2 m." : "Sem parede próxima (a 1,2 m ou menos).");
+                    if (EhParedeDet(d)) sb.AppendLine("Parede detectada pela geometria: referência de posição do Joelho LR (usada quando não há parede nativa do Revit por perto). Não recebe joelho.");
+                    else sb.AppendLine(d.TemParede ? "Há parede a menos de 1,2 m." : "Sem parede próxima (a 1,2 m ou menos).");
                     sb.AppendLine();
                     sb.AppendLine(d.Reconhecida ? "POR QUE FOI RECONHECIDA" : "POR QUE NÃO FOI RECONHECIDA");
                     sb.AppendLine(d.Motivo);
@@ -235,6 +263,11 @@ namespace BahrHidro.UI
                         sb.AppendLine(d.Validada
                             ? "A forma \"" + d.FormaNome + "\" já está Validada ✔."
                             : "A forma \"" + d.FormaNome + "\" ainda NÃO foi validada. Se o desenho acima estiver certo, clique em \"Está certo\".");
+                    }
+                    else if (EhParedeDet(d))
+                    {
+                        sb.AppendLine();
+                        sb.AppendLine("Se isto for mesmo uma parede, use \"Ensinar esta detecção\" (nome \"Parede\") para refinar o padrão; se não for, ignore.");
                     }
                     else
                     {
@@ -464,7 +497,7 @@ namespace BahrHidro.UI
         private bool ExigirNome(string acao)
         {
             if (NomeInformado().Length > 0) return true;
-            Mostrar($"Informe o nome da forma (ex.: Vaso Sanitario, Pia ou Cuba, Chuveiro) antes de {acao}.", false);
+            Mostrar($"Informe o nome da forma (ex.: Vaso Sanitario, Pia ou Cuba, Chuveiro, Parede) antes de {acao}.", false);
             return false;
         }
 
@@ -533,14 +566,16 @@ namespace BahrHidro.UI
 
         private async void InserirSelecionadas_Click(object sender, RoutedEventArgs e)
         {
-            var ids = LstDeteccoes.SelectedItems.Cast<DeteccaoFormaInfo>().Select(d => d.Id).ToList();
+            var sel = LstDeteccoes.SelectedItems.Cast<DeteccaoFormaInfo>().ToList();
+            var ids = sel.Where(d => !EhParedeDet(d)).Select(d => d.Id).ToList();   // paredes são só referência de posição
+            if (sel.Count > 0 && ids.Count == 0 && NaAbaDeteccoes) { Mostrar("As detecções escolhidas são PAREDES (▭): servem de referência de posição e não recebem joelho. Escolha detecções de bocal/aparelho.", false); return; }
             if (ids.Count == 0 || !NaAbaDeteccoes) { Mostrar("Escolha, na aba \"Detecções na planta\", a(s) detecção(ões) onde inserir o bocal (Ctrl/Shift para várias).", false); return; }
             await InserirAsync(ids);
         }
 
         private async void InserirTodos_Click(object sender, RoutedEventArgs e)
         {
-            int n = _deteccoes.Count(d => d.Reconhecida);
+            int n = _deteccoes.Count(d => d.Reconhecida && !EhParedeDet(d));
             if (n == 0) { Mostrar("Nenhuma detecção reconhecida. Analise a planta, valide/ensine formas ou escolha detecções específicas.", false); return; }
             if (MessageBox.Show(this, $"Inserir o Joelho LR da Amanco em {n} detecção(ões) reconhecida(s)?\nPontos que já têm o joelho não serão duplicados.", "Smart Hidro BIM",
                     MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;

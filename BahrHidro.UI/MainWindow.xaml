@@ -839,7 +839,8 @@
                             <StackPanel x:Name="PanelReconhecimentoAguaFria" Grid.Row="3" Grid.ColumnSpan="2" Margin="0,10,0,0">
                                 <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Text="Fonte dos bocais:" FontSize="12" FontWeight="SemiBold" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                    <ComboBox x:Name="CmbFonteReconhecimento" Width="250" Margin="0,0,12,0" SelectedIndex="0" ToolTip="Onde procurar as formas: projeto e vínculos (DWG, IFC e Revit) ou apenas um tipo de fonte.">
+                                    <ComboBox x:Name="CmbFonteReconhecimento" Width="250" Margin="0,0,12,0" SelectedIndex="0" ToolTip="Onde procurar as formas: imagem da planta ativa (IA/ONNX, offline), projeto e vínculos (DWG, IFC e Revit) ou apenas um tipo de fonte.">
+                                        <ComboBoxItem Content="Imagem da planta ativa (IA / ONNX)" Tag="Visual" />
                                         <ComboBoxItem Content="Automática (projeto + vínculos)" Tag="Auto" />
                                         <ComboBoxItem Content="Somente DWG (blocos e explodidos)" Tag="Dwg" />
                                         <ComboBoxItem Content="Somente IFC" Tag="Ifc" />
